@@ -1,0 +1,2771 @@
+This file is a merged representation of a subset of the codebase, containing specifically included files and files not matching ignore patterns, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of a subset of the repository's contents that is considered the most important context.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Only files matching these patterns are included: Assets/Game/**, Packages/manifest.json, ProjectSettings/ProjectVersion.txt, ProjectSettings/TagManager.asset, ProjectSettings/EditorBuildSettings.asset
+- Files matching these patterns are excluded: **/*.meta, **/*.prefab, **/*.unity, **/*.scene, Assets/**/*.asset, Assets/**/*.mat, Assets/**/*.anim, Assets/**/*.controller, Assets/**/*.overrideController, Assets/**/*.renderTexture, Assets/**/*.lighting, Assets/**/*.physicMaterial, Assets/**/*.physicsMaterial2D
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="Assets/Game/Scripts/G/Camera/GCamera.cs">
+using System.Collections;
+using TriInspector;
+using Unity.Cinemachine;
+using UnityEngine;
+
+[RequireComponent(typeof(CinemachineCamera))]
+public class GCamera : MonoBehaviour
+{
+    [SerializeField, RequiredGet(IncludeSelf = true)] private CinemachineCamera camera; 
+    private void OnEnable()
+    {
+        Player.OnCreateLocalBody += OnStartLocalPlayer;
+    }
+    private void OnStartLocalPlayer(Body body)
+    {
+        camera.Follow = body.transform;
+    }
+    private void OnDisable()
+    {
+        Player.OnCreateLocalBody -= OnStartLocalPlayer;
+    }
+}
+</file>
+
+<file path="Assets/Game/Scripts/G/World/ParallaxLayer.cs">
+using UnityEngine;
+using System.Collections.Generic;
+
+public class ParallaxLayer : MonoBehaviour
+{
+    [Header("Камера")]
+    [Tooltip("Transform камеры. Если не указан, будет использована Main Camera.")]
+    [SerializeField] private Transform cameraTransform;
+
+    [Header("Параллакс")]
+    [Tooltip("0 = слой стоит на месте в мире, 1 = слой движется вместе с камерой. " +
+             "Для дальних слоёв ставьте 0.05–0.3, для ближних 0.5–0.8.")]
+    [Range(0f, 1f)]
+    [SerializeField] private float parallaxFactor = 0.5f;
+
+    [Tooltip("Включить вертикальный параллакс.")]
+    [SerializeField] private bool moveVertical = false;
+
+    [Tooltip("Множитель вертикального параллакса.")]
+    [Range(0f, 1f)]
+    [SerializeField] private float verticalParallaxFactor = 0.5f;
+
+    [Header("Бесконечный фон по горизонтали")]
+    [Tooltip("Включить бесконечную прокрутку. Требует несколько дочерних спрайтов, расположенных в ряд.")]
+    [SerializeField] private bool infiniteHorizontal = false;
+
+    [Tooltip("Ширина одного тайла. Если 0, будет взята из SpriteRenderer первого дочернего объекта.")]
+    [SerializeField] private float tileWidth = 0f;
+
+    [Header("Pixel Perfect")]
+    [Tooltip("Привязывать позицию к пиксельной сетке.")]
+    [SerializeField] private bool snapToPixelGrid = true;
+
+    [Tooltip("Pixels Per Unit, как в настройках спрайтов и Pixel Perfect Camera.")]
+    [SerializeField] private float pixelsPerUnit = 16f;
+
+    private Vector3 startPosition;
+    private Vector3 cameraStartPosition;
+    private float totalWidth;
+    private List<Transform> tiles = new List<Transform>();
+
+    private void Awake()
+    {
+        if (cameraTransform == null && Camera.main != null)
+            cameraTransform = Camera.main.transform;
+
+        startPosition = transform.position;
+
+        // Собираем всех детей как тайлы
+        foreach (Transform child in transform)
+            tiles.Add(child);
+
+        // Если детей нет, используем сам объект
+        if (tiles.Count == 0)
+            tiles.Add(transform);
+
+        // Определяем ширину тайла
+        if (tileWidth <= 0f)
+        {
+            SpriteRenderer sr = tiles[0].GetComponent<SpriteRenderer>();
+            if (sr != null && sr.sprite != null)
+                tileWidth = sr.sprite.bounds.size.x * tiles[0].lossyScale.x;
+            else
+                tileWidth = 10f; // запасное значение
+        }
+
+        totalWidth = tileWidth * tiles.Count;
+
+        // Предупреждение, если включён бесконечный фон, но нет нескольких спрайтов
+        if (infiniteHorizontal && tiles.Count == 1)
+        {
+            Debug.LogWarning("ParallaxLayer: Для бесконечного фона нужно несколько дочерних спрайтов. Infinite Horizontal отключён.", this);
+            infiniteHorizontal = false;
+        }
+    }
+
+    private void Start()
+    {
+        if (cameraTransform != null)
+            cameraStartPosition = cameraTransform.position;
+    }
+
+    private void LateUpdate()
+    {
+        if (cameraTransform == null) return;
+
+        Vector3 delta = cameraTransform.position - cameraStartPosition;
+
+        float x = startPosition.x + delta.x * parallaxFactor;
+        float y = startPosition.y;
+
+        if (moveVertical)
+            y += delta.y * verticalParallaxFactor;
+
+        Vector3 newPos = new Vector3(x, y, startPosition.z);
+
+        if (snapToPixelGrid && pixelsPerUnit > 0f)
+        {
+            newPos.x = Mathf.Round(newPos.x * pixelsPerUnit) / pixelsPerUnit;
+            newPos.y = Mathf.Round(newPos.y * pixelsPerUnit) / pixelsPerUnit;
+        }
+
+        transform.position = newPos;
+
+        if (infiniteHorizontal && totalWidth > 0f)
+        {
+            float halfWidth = totalWidth * 0.5f;
+
+            foreach (Transform tile in tiles)
+            {
+                float relativeX = tile.position.x - cameraTransform.position.x;
+
+                if (relativeX > halfWidth)
+                    tile.position -= new Vector3(totalWidth, 0f, 0f);
+                else if (relativeX < -halfWidth)
+                    tile.position += new Vector3(totalWidth, 0f, 0f);
+            }
+        }
+    }
+}
+</file>
+
+<file path="Assets/Game/Scripts/G/Setup.cs">
+using Unity.Scripting.LifecycleManagement;
+using UnityEngine;
+
+public static partial class Setup
+{
+    [OnCodeInitializing]
+    public static void Run()
+    {
+        Application.targetFrameRate = 60;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    public static void AfterRun()
+    {
+        profile.Apply();
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.playModeStateChanged += profile.Unload;
+#endif
+    }
+    [AutoStaticsCleanup]
+    private static SettingsProfile m_profile;
+    public static SettingsProfile profile
+    {
+        get
+        {
+            if(m_profile == null)
+                m_profile = Resources.Load<SettingsProfile>("Settings");
+            return m_profile;
+        }
+    }
+}
+</file>
+
+<file path="Assets/Game/Scripts/Playable/UI_PlayerName.cs">
+using System.Collections;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+
+public class UI_PlayerName : MonoBehaviour
+{
+    [SerializeField] private PanelRenderer panelRenderer;
+    private Label label;
+    private string lastSetName;
+    private void OnEnable()
+    {
+        panelRenderer.RegisterUIReloadCallback(Reload);
+    }
+    private void Reload(PanelRenderer panelRenderer, VisualElement rootElement, int version)
+    {
+        label = rootElement.Q<Label>("name");
+        if (label != null)
+            label.text = lastSetName;
+    }
+
+    public void SetName(string Name)
+    {
+        lastSetName = Name;
+        if(label != null)
+            label.text = Name;
+    }
+
+    private void OnDisable()
+    {
+        panelRenderer.UnregisterUIReloadCallback(Reload);
+    }
+}
+</file>
+
+<file path="Assets/Game/Scripts/UI/Chat/Chat.uss">
+/* ─── Корневой контейнер ─────────────────────────────── */
+.chat-root {
+    position: absolute;
+    left: 4px;
+    bottom: 4px;
+    width: 420px;
+    max-height: 260px;
+    flex-direction: column;
+
+    /* не перехватывает клики по игре */
+    pointer-events: none;
+}
+
+/* ─── Лог сообщений ───────────────────────────────────── */
+.chat-log {
+    max-height: 240px;
+    min-height: 0;
+    flex-grow: 0;
+    flex-direction: column;
+    justify-content: flex-end;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.chat-content {
+    flex-direction: column;
+    padding: 2px 0;
+}
+
+/* ─── Одна строка чата (Minecraft-style) ──────────────── */
+.chat-line {
+    color: rgb(255, 255, 255);
+    font-size: 14px;
+    padding: 2px 6px;
+    margin: 0 0 2px 0;
+    white-space: normal;
+
+    /* тень как в Minecraft — читаемость на любом фоне */
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.85);
+
+    /* полупрозрачная плашка под текстом */
+    background-color: rgba(0, 0, 0, 0.35);
+
+    -unity-text-align: middle-left;
+    -unity-font-style: normal;
+
+    /* перенос длинных строк */
+    flex-shrink: 1;
+}
+
+/* окраска сендера (можно выдавать класс из C#) */
+.chat-line .sender           { color: rgb(85, 255, 85); }
+.chat-line .sender-system    { color: rgb(255, 255, 85); }
+
+/* ─── Поле ввода ──────────────────────────────────────── */
+.chat-input {
+    display: none;                 /* скрыто, пока чат закрыт */
+    margin-top: 4px;
+    pointer-events: auto;          /* когда открыт — ловит клики */
+
+    background-color: rgba(0, 0, 0, 0.55);
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.35);
+    border-radius: 0;
+    padding: 2px 4px;
+}
+
+.chat-input > .unity-text-field__input {
+    color: rgb(255, 255, 255);
+    background-color: transparent;
+    border-width: 0;
+    font-size: 14px;
+    padding: 2px 4px;
+}
+
+.chat-input > .unity-text-field__input::placeholder {
+    color: rgba(255, 255, 255, 0.45);
+    -unity-font-style: italic;
+}
+
+.chat-input > .unity-text-field__input:focus {
+    border-width: 0; /* убираем голубое свечение фокуса */
+}
+
+/* ─── Активное состояние (открыто на T) ───────────────── */
+.chat-root.chat-active {
+    pointer-events: auto;
+}
+.chat-root.chat-active .chat-input {
+    display: flex;
+}
+</file>
+
+<file path="Assets/Game/Scripts/UI/Chat/Chat.uxml">
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
+    <Style src="project://database/Assets/Game/Scripts/UI/Chat/Chat.uss?fileID=7433441132597879392&amp;guid=81c6db62b4b2e2048b800bfbcf5d6ecc&amp;type=3#Chat"/>
+    <ui:VisualElement name="chat-root" class="chat-root">
+        <ui:ScrollView name="chat-log" mode="Vertical" vertical-scroller-visibility="Hidden" horizontal-scroller-visibility="Hidden" class="chat-log">
+            <ui:VisualElement name="chat-content" class="chat-content"/>
+        </ui:ScrollView>
+        <ui:TextField name="chat-input" max-length="256" class="chat-input"/>
+    </ui:VisualElement>
+</ui:UXML>
+</file>
+
+<file path="Assets/Game/Scripts/UI/Chat/ChatUI.cs">
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UIElements;
+
+public class ChatUI : MonoBehaviour
+{
+    [SerializeField] private UIDocument document;
+    [SerializeField] private int maxLines = 10;
+    [SerializeField] private InputActionReference openChatAction;
+
+    private VisualElement _chatRoot;
+    private ScrollView _log;
+    private VisualElement _content;
+    private TextField _input;
+    private readonly Queue<Label> _lines = new();
+    private InputActionMap _gameplayMap;
+
+    public bool IsOpen { get; private set; }
+
+    private void Awake()
+    {
+        _chatRoot = document.rootVisualElement.Q<VisualElement>("chat-root");
+        _log = document.rootVisualElement.Q<ScrollView>("chat-log");
+        _content = document.rootVisualElement.Q<VisualElement>("chat-content");
+        _input = document.rootVisualElement.Q<TextField>("chat-input");
+
+        _input.style.display = DisplayStyle.None;
+        _input.RegisterCallback<KeyDownEvent>(OnInputKeyDown, TrickleDown.TrickleDown);
+        _gameplayMap = InputSystem.actions.FindActionMap("Player");
+        CloseChat();
+    }
+
+    private void OnEnable()
+    {
+        if (openChatAction != null)
+            openChatAction.action.performed += OnOpenChatPerformed;
+    }
+
+    private void OnDisable()
+    {
+        if (openChatAction != null)
+            openChatAction.action.performed -= OnOpenChatPerformed;
+    }
+
+    private void OnOpenChatPerformed(InputAction.CallbackContext context)
+    {
+        if (!IsOpen) OpenChat();
+    }
+
+    private void OpenChat()
+    {
+        IsOpen = true;
+        _gameplayMap?.Disable();
+        _chatRoot.AddToClassList("chat-active");
+        _input.style.display = DisplayStyle.Flex;
+        _input.schedule.Execute(() => _input.Focus()).ExecuteLater(0);
+    }
+
+    private void CloseChat()
+    {
+        IsOpen = false;
+        _gameplayMap?.Enable();
+        _chatRoot.RemoveFromClassList("chat-active");
+        _input.style.display = DisplayStyle.None;
+        _input.SetValueWithoutNotify(string.Empty);
+    }
+
+    private void OnInputKeyDown(KeyDownEvent evt)
+    {
+        if (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter)
+        {
+            Submit(_input.value);
+            CloseChat();
+            evt.StopImmediatePropagation();
+        }
+        else if (evt.keyCode == KeyCode.Escape)
+        {
+            CloseChat();
+            evt.StopImmediatePropagation();
+        }
+    }
+
+    private void Submit(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        OnLocalSubmit?.Invoke(text);
+    }
+
+    public event Action<string> OnLocalSubmit;
+
+    // Вызывается сетевым слоем
+    public void ReceiveMessage(string sender, string text) => AddMessage(sender, text);
+
+    public void AddMessage(string sender, string text, bool isLocal = false, bool isSystem = false)
+    {
+        var label = new Label($"<{sender}> {text}");
+        label.enableRichText = false;              // защита от <color=...> в тексте
+        label.AddToClassList("chat-line");
+        if (isLocal) label.AddToClassList("chat-line-local");
+        if (isSystem) label.AddToClassList("sender-system");
+
+        _content.Add(label);
+        _lines.Enqueue(label);
+
+        while (_lines.Count > maxLines)
+            _lines.Dequeue().RemoveFromHierarchy();
+
+        _log.scrollOffset = new Vector2(0f, float.MaxValue);
+    }
+}
+</file>
+
+<file path="Assets/Game/Scripts/UI/Lobby/LobbyHUD.cs">
+using System.Linq;
+using Mirror;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+[RequireComponent(typeof(UIDocument))]
+public class LobbyHUD : MonoBehaviour
+{
+    [SerializeField] private UIDocument document;
+    [SerializeField] private float refreshInterval = 0.25f;
+
+    private Label _playersCountLabel;
+    private Label _lobbyCodeValueLabel;
+    private Label _copyHintLabel;
+    private Button _lobbyCodeButton;
+
+    private IVisualElementScheduledItem _hideHintSchedule;
+    private float _nextRefreshTime;
+
+    private int _cachedCurrentPlayers = -1;
+    private int _cachedMaxPlayers = -1;
+    private string _cachedLobbyCode = string.Empty;
+
+    private void Awake()
+    {
+        if (document == null)
+            document = GetComponent<UIDocument>();
+
+        var root = document.rootVisualElement;
+        _playersCountLabel = root.Q<Label>("players-count-label");
+        _lobbyCodeValueLabel = root.Q<Label>("lobby-code-value");
+        _copyHintLabel = root.Q<Label>("copy-hint-label");
+        _lobbyCodeButton = root.Q<Button>("lobby-code-button");
+
+        if (_lobbyCodeButton != null)
+            _lobbyCodeButton.clicked += OnCopyLobbyCodeClicked;
+    }
+
+    private void OnEnable()
+    {
+        ForceRefresh();
+    }
+
+    private void OnDestroy()
+    {
+        if (_lobbyCodeButton != null)
+            _lobbyCodeButton.clicked -= OnCopyLobbyCodeClicked;
+    }
+
+    private void Update()
+    {
+        if (Time.unscaledTime < _nextRefreshTime)
+            return;
+
+        _nextRefreshTime = Time.unscaledTime + refreshInterval;
+        RefreshUI();
+    }
+
+    public void ForceRefresh()
+    {
+        _cachedCurrentPlayers = -1;
+        _cachedMaxPlayers = -1;
+        _cachedLobbyCode = null;
+        RefreshUI();
+    }
+
+    private void RefreshUI()
+    {
+        int currentPlayers = GetCurrentPlayersCount();
+        int maxPlayers = GetMaxPlayersCount();
+        string lobbyCode = ResolveLobbyCode();
+
+        if (currentPlayers != _cachedCurrentPlayers || maxPlayers != _cachedMaxPlayers)
+        {
+            _cachedCurrentPlayers = currentPlayers;
+            _cachedMaxPlayers = maxPlayers;
+
+            if (_playersCountLabel != null)
+                _playersCountLabel.text = $"Игроки: {currentPlayers}/{maxPlayers}";
+        }
+
+        if (lobbyCode != _cachedLobbyCode)
+        {
+            _cachedLobbyCode = lobbyCode;
+
+            if (_lobbyCodeValueLabel != null)
+                _lobbyCodeValueLabel.text = lobbyCode;
+        }
+    }
+
+    private int GetCurrentPlayersCount()
+    {
+        if (NetworkServer.active)
+            return NetworkServer.connections.Count;
+
+        if (NetworkClient.active)
+        {
+            int spawnedPlayers = NetworkClient.spawned.Values
+                .Count(identity => identity != null && identity.GetComponent<Player>() != null);
+
+            return Mathf.Max(1, spawnedPlayers);
+        }
+
+        return 0;
+    }
+
+    private int GetMaxPlayersCount()
+    {
+        if (NetGame.singleton != null)
+            return NetGame.singleton.maxConnections;
+
+        if (NetGame.IsInitLRM && NetGame.LRM.maxServerPlayers > 0)
+            return NetGame.LRM.maxServerPlayers;
+
+        return 4;
+    }
+
+    private string ResolveLobbyCode()
+    {
+        if (NetGame.IsInitLRM && !string.IsNullOrWhiteSpace(NetGame.LRM.serverId))
+            return NetGame.LRM.serverId.ToUpperInvariant();
+
+        if (NetGame.singleton != null && !string.IsNullOrWhiteSpace(NetGame.singleton.networkAddress))
+            return NetGame.singleton.networkAddress.ToUpperInvariant();
+
+        return "-----";
+    }
+
+    private void OnCopyLobbyCodeClicked()
+    {
+        if (string.IsNullOrWhiteSpace(_cachedLobbyCode) || _cachedLobbyCode == "-----")
+            return;
+
+        GUIUtility.systemCopyBuffer = _cachedLobbyCode;
+
+        if (_copyHintLabel == null)
+            return;
+
+        _copyHintLabel.AddToClassList("copy-hint--visible");
+        _hideHintSchedule?.Pause();
+        _hideHintSchedule = _copyHintLabel.schedule
+            .Execute(() => _copyHintLabel.RemoveFromClassList("copy-hint--visible"))
+            .StartingIn(1500);
+    }
+}
+</file>
+
+<file path="Assets/Game/Scripts/UI/Lobby/LobbyHUD.uss">
+/* ─── Корневой контейнер на весь экран ────────────────── */
+.lobby-root {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    justify-content: space-between;
+}
+
+/* ─── Общий стиль HUD-плашек (в стиле Chat.uss) ───────── */
+.hud-badge {
+    background-color: rgba(0, 0, 0, 0.45);
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.3);
+    border-radius: 0;
+    padding: 6px 12px;
+    flex-direction: row;
+    align-items: center;
+}
+
+.hud-text {
+    color: rgb(255, 255, 255);
+    font-size: 16px;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.85);
+    margin: 0;
+    padding: 0;
+    -unity-text-align: middle-center;
+}
+
+/* ─── Верх: счётчик игроков ───────────────────────────── */
+.top-container {
+    position: absolute;
+    top: 12px;
+    left: 0;
+    right: 0;
+    align-items: center;
+    justify-content: center;
+}
+
+.players-text {
+    -unity-font-style: bold;
+    letter-spacing: 1px;
+}
+
+/* ─── Низ справа: код лобби ──────────────────────────── */
+.bottom-right-container {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    flex-direction: column;
+    align-items: flex-end;
+}
+
+.lobby-code-button {
+    margin: 0;
+    transition-duration: 0.1s;
+}
+
+.lobby-code-button:hover {
+    background-color: rgba(0, 0, 0, 0.65);
+    border-color: rgba(255, 255, 255, 0.7);
+}
+
+.lobby-code-button:active {
+    background-color: rgba(255, 255, 255, 0.2);
+}
+
+.lobby-code-title {
+    color: rgba(255, 255, 255, 0.75);
+    margin-right: 6px;
+}
+
+.lobby-code-value {
+    color: rgb(255, 255, 85);
+    -unity-font-style: bold;
+    letter-spacing: 2px;
+}
+
+/* ─── Всплывающая подсказка при копировании ───────────── */
+.copy-hint {
+    color: rgb(85, 255, 85);
+    font-size: 13px;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.85);
+    margin-bottom: 4px;
+    opacity: 0;
+    transition-property: opacity;
+    transition-duration: 0.15s;
+}
+
+.copy-hint--visible {
+    opacity: 1;
+}
+</file>
+
+<file path="Assets/Game/Scripts/UI/Lobby/LobbyHUD.uxml">
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
+    <Style src="LobbyHUD.uss" />
+    <ui:VisualElement name="lobby-root" class="lobby-root" picking-mode="Ignore">
+        
+        <!-- Верхняя панель: количество игроков -->
+        <ui:VisualElement name="top-container" class="top-container" picking-mode="Ignore">
+            <ui:VisualElement name="players-badge" class="hud-badge players-badge" picking-mode="Ignore">
+                <ui:Label name="players-count-label" text="Игроки: 1/4" class="hud-text players-text" picking-mode="Ignore" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <!-- Нижний правый угол: код лобби -->
+        <ui:VisualElement name="bottom-right-container" class="bottom-right-container" picking-mode="Ignore">
+            <ui:Label name="copy-hint-label" text="Код скопирован!" class="copy-hint" picking-mode="Ignore" />
+            <ui:Button name="lobby-code-button" class="hud-badge lobby-code-button" tooltip="Нажмите, чтобы скопировать код">
+                <ui:Label name="lobby-code-title" text="Код лобби:" class="hud-text lobby-code-title" picking-mode="Ignore" />
+                <ui:Label name="lobby-code-value" text="-----" class="hud-text lobby-code-value" picking-mode="Ignore" />
+            </ui:Button>
+        </ui:VisualElement>
+
+    </ui:VisualElement>
+</ui:UXML>
+</file>
+
+<file path="Assets/Game/Scripts/UI/PlayMenu/RoomButton.uxml">
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <Style src="project://database/Assets/Game/Scripts/UI/Default.uss?fileID=7433441132597879392&amp;guid=d7547f06d15fd2040b0f7e59abff3d72&amp;type=3#Default"/>
+    <ui:VisualElement name="a" style="flex-grow: 1; padding-top: 0; padding-right: 5%; padding-bottom: 0; padding-left: 5%; margin-top: 0%; margin-bottom: 0%; margin-right: 0%; margin-left: 0%; width: 100%; height: 100%; align-items: stretch; justify-content: space-around;">
+        <ui:Button name="server-button" class="server-button default-button" style="position: relative; margin-bottom: 0%; margin-right: 0%; margin-left: 0%; margin-top: 0%; padding-bottom: 0; padding-right: 0; padding-top: 0; padding-left: 0; bottom: auto; right: auto; top: auto; left: auto; align-content: stretch; justify-content: center; align-items: stretch; align-self: stretch;">
+            <ui:VisualElement class="server-row" style="align-items: stretch; justify-content: space-around; align-self: auto; align-content: stretch; flex-direction: row; margin-top: 0; margin-right: 0; margin-bottom: 0; margin-left: 0; padding-top: 0; padding-right: 0; padding-bottom: 0; padding-left: 0;">
+                <ui:Label name="server-name" text="Server" class="server-name" style="align-items: auto; -unity-text-align: middle-center; white-space: pre-wrap; text-overflow: clip; align-content: auto; justify-content: center; padding-left: 0;"/>
+                <ui:Label name="player-count" text="0/0" class="player-count" style="align-self: auto; align-items: auto; align-content: auto; position: relative; right: auto; bottom: auto; top: auto; left: auto; -unity-text-align: middle-center; white-space: normal; text-overflow: clip; justify-content: center;"/>
+            </ui:VisualElement>
+        </ui:Button>
+    </ui:VisualElement>
+</ui:UXML>
+</file>
+
+<file path="Assets/Game/Scripts/UI/PlayMenu/UIPlayMenu.cs">
+using LightReflectiveMirror;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+public class UIPlayMenu : MonoBehaviour
+{
+    [SerializeField] private PanelRenderer doc;
+    private string[] tabNames = { "Main", "Graphics", "Controls" };
+    private VisualElement root;
+    private Button[] tabButtons;
+    private VisualElement[] tabContents;
+    public bool IsEnable
+    {
+        get
+        {
+            if(root == null) return false;
+            return root.style.display == DisplayStyle.Flex;
+        }
+    }
+    public void SetEnable(bool value)
+    {
+        root.style.display = value ? DisplayStyle.Flex : DisplayStyle.None;
+    }
+
+    private void OnEnable()
+    {
+        doc.RegisterUIReloadCallback(OnUIReload);
+    }
+
+    private void OnDisable()
+    {
+        doc.UnregisterUIReloadCallback(OnUIReload);
+    }
+
+    private const float serverListRefreshInterval = 5;
+    private float _lastServerListRequestTime = 0;
+    private void Update()
+    {
+        if (serverListRefreshInterval > 0f && IsEnable) 
+        {
+            if (math.abs(Time.time - _lastServerListRequestTime) > serverListRefreshInterval)
+            {
+                RequestServerList();
+                Debug.Log(NetGame.LRM.relayServerList.Count);
+            }
+        }
+    }
+
+    void RequestServerList()
+    {
+        NetGame.LRM.RequestServerList();
+        _lastServerListRequestTime = Time.time;
+    }
+
+    private void OnUIReload(PanelRenderer renderer, VisualElement rootElement, int v)
+    {
+        root = rootElement.Q<VisualElement>("PlayMenu");
+        listView = root.Q<ListView>("RoomList");
+        var scrollView = listView.Q<ScrollView>();
+        scrollView.AddToClassList("tab-scroll");
+        if(NetGame.IsInitLRM) NetGame.LRM.serverListUpdated.AddListener(ConfigureListView);
+        ConfigureListView();
+
+        var createTab = root.Q<VisualElement>("Tab_Graphics");
+        serverName = createTab.Q<TextField>();
+        serverPublicToggle = createTab.Q<Toggle>();
+        createTab.Q<Button>("Create").clicked += CreateHost;
+
+        var enterTab = root.Q<VisualElement>("Tab_Controls");
+        enterField = enterTab.Q<TextField>();
+        enterField.RegisterValueChangedCallback(EnterField_Handle);
+        enterTab.Q<Button>().clicked += EnterButton_Connect;
+
+        #region Buttons
+        tabButtons = new Button[tabNames.Length];
+        tabContents = new VisualElement[tabNames.Length];
+        for (int i = 0; i < tabNames.Length; i++)
+        {
+            string name = tabNames[i];
+            tabButtons[i] = root.Q<Button>($"TabButton_{name}");
+            tabContents[i] = root.Q<VisualElement>($"Tab_{name}");
+            int index = i;
+            tabButtons[i].clicked += () => SwitchToTab(index);
+        }
+        root.Q<Button>($"TabButton_Exit").clicked += () => SetEnable(false);
+        
+        #endregion
+
+        SetEnable(false);
+    }
+    private void SwitchToTab(int index)
+    {
+        for (int i = 0; i < tabButtons.Length; i++)
+        {
+            bool isActive = (i == index);
+            tabButtons[i].EnableInClassList("pagination-button--active", isActive);
+            tabContents[i].EnableInClassList("tab-active", isActive);
+        }
+    }
+
+
+    #region CreateTab
+    private TextField serverName;
+    private Toggle serverPublicToggle;
+    void ApplyServerSettingsToLRM()
+    {
+        if (NetGame.LRM != null)
+        {
+            NetGame.LRM.serverName = serverName.value;
+            NetGame.LRM.extraServerData = "...";
+            NetGame.LRM.maxServerPlayers = 4;
+            NetGame.LRM.isPublicServer = serverPublicToggle.value;
+        }
+    }
+    private void CreateHost()
+    {
+        ApplyServerSettingsToLRM();
+        NetGame.singleton.StartHost();
+    }
+    #endregion
+
+    #region EnterTab
+    private TextField enterField;
+
+    private void EnterField_Handle(ChangeEvent<string> change)
+    {
+        string filtered = new string((change.newValue ?? string.Empty)
+            .Where(c => !char.IsDigit(c))   // только ASCII и не цифры
+            .ToArray()).ToUpper();
+        enterField.value = filtered;
+    }
+
+    private void EnterButton_Connect()
+    {
+        Connect(enterField.value.ToUpper());
+    }
+    #endregion
+
+    #region ListView
+    private ListView listView;
+    private List<Room> m_Items => NetGame.LRM.relayServerList;
+    private void ConfigureListView()
+    {
+        listView.itemsSource = m_Items;
+        listView.bindItem = BindItem;
+        listView.fixedItemHeight = 64;
+        listView.virtualizationMethod = CollectionVirtualizationMethod.FixedHeight;
+        listView.selectionType = SelectionType.None;
+        listView.Rebuild();
+    }
+
+    private void BindItem(VisualElement element, int index)
+    {
+        var data = NetGame.LRM.relayServerList[index];
+        var button = element.Q<Button>("server-button");
+        if (button == null) return;
+
+        element.Q<Label>("server-name").text = data.serverName;
+        element.Q<Label>("player-count").text = $"{data.currentPlayers}/{data.maxPlayers}";
+
+        // Отписываемся от предыдущего обработчика, если он был
+        if (button.userData is Action previous)
+            button.clicked -= previous;
+
+        // Создаём новый обработчик с захваченными данными
+        Action handler = () => OnServerClicked(data);
+        button.userData = handler;
+        button.clicked += handler;
+    }
+
+    private void OnServerClicked(Room data)
+    {
+        Connect(data.serverId);
+    }
+
+    private void Connect(string v)
+    {
+        Debug.Log($"Connecting to {v}");
+        NetGame.singleton.networkAddress = v;
+        NetGame.singleton.StartClient();
+    }
+
+    #endregion
+}
+</file>
+
+<file path="Assets/Game/Scripts/UI/Settings/UISettings.cs">
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Localization.Settings;
+using UnityEngine.UIElements;
+
+[RequireComponent(typeof(PanelRenderer))]
+public class UISettings : MonoBehaviour
+{
+    [SerializeField] private PanelRenderer doc;
+    private string[] tabNames = { "Main", "Graphics", "Controls" };
+    private SettingsProfile profile => Setup.profile;
+    private VisualElement root;
+    private Button applyButton;
+    private DropdownField languageDropdown;
+    private Button[] tabButtons;
+    private VisualElement[] tabContents;
+    public void SetEnable(bool value)
+    {
+        root.style.display = value ? DisplayStyle.Flex : DisplayStyle.None;
+    }
+
+    private void OnEnable()
+    {
+        doc.RegisterUIReloadCallback(OnUIReload);
+    }
+
+    private void OnDisable()
+    {
+        doc.UnregisterUIReloadCallback(OnUIReload);
+    }
+
+
+    private void OnUIReload(PanelRenderer renderer, VisualElement rootElement, int v)
+    {
+        root = rootElement.Q<VisualElement>("SettingsPanel");
+        applyButton = root.Q<Button>("applyButton");
+        applyButton.clicked += OnApplyButton;
+
+        #region Buttons
+        tabButtons = new Button[tabNames.Length];
+        tabContents = new VisualElement[tabNames.Length];
+        for (int i = 0; i < tabNames.Length; i++)
+        {
+            string name = tabNames[i];
+            tabButtons[i] = root.Q<Button>($"TabButton_{name}");
+            tabContents[i] = root.Q<VisualElement>($"Tab_{name}");
+            int index = i;
+            tabButtons[i].clicked += () => SwitchToTab(index);
+        }
+        root.Q<Button>($"TabButton_Exit").clicked += () => SetEnable(false);
+        #endregion
+
+        #region Language
+        languageDropdown = root.Q<DropdownField>("Language_Dropdown");
+        var localeList = LocalizationSettings.AvailableLocales.Locales;
+        var choices = new List<string>();
+        int selectedIndex = 0;
+
+        for (int i = 0; i < localeList.Count; i++)
+        {
+            var locale = localeList[i];
+            choices.Add(locale.LocaleName);
+
+            if (LocalizationSettings.SelectedLocale == locale)
+            {
+                selectedIndex = i;
+            }
+        }
+
+        languageDropdown.choices = choices;
+        languageDropdown.value = choices[selectedIndex];
+        languageDropdown.RegisterValueChangedCallback(OnLocaleChanged);
+        #endregion
+        
+        SetEnable(false);
+    }
+    private void SwitchToTab(int index)
+    {
+        for (int i = 0; i < tabButtons.Length; i++)
+        {
+            bool isActive = (i == index);
+            tabButtons[i].EnableInClassList("pagination-button--active", isActive);
+            tabContents[i].EnableInClassList("tab-active", isActive);
+        }
+    }
+    private void Update()
+    {
+        if(applyButton != null)
+            applyButton.enabledSelf = profile.HasChange;
+    }
+    private void OnApplyButton()
+    {
+        profile.Apply();
+    }
+    private void OnDestroy()
+    {
+        if(applyButton != null) applyButton.clicked -= OnApplyButton;
+    }
+    private void OnLocaleChanged(ChangeEvent<string> evt)
+    {
+        // Находим индекс выбранной локали по названию
+        int selectedIndex = languageDropdown.choices.IndexOf(evt.newValue);
+
+        if (selectedIndex == -1)
+            return;
+
+        // Устанавливаем новую локаль
+        var newLocale = LocalizationSettings.AvailableLocales.Locales[selectedIndex];
+        LocalizationSettings.SelectedLocale = newLocale;
+    }
+}
+
+public enum Quality
+{
+    High = 4,
+    Medium = 3,
+    Low = 2,
+    VeryLow = 1,
+}
+</file>
+
+<file path="Assets/Game/Scripts/UI/LocalizedButton.cs">
+using System.Collections;
+using UnityEngine;
+using UnityEngine.Localization.Settings;
+using UnityEngine.UIElements;
+
+[UxmlElement]
+public partial class LocalizedButton : Button
+{
+    public static BindingId keyProperty = nameof(key);
+
+    [UxmlAttribute]
+    public string key;
+
+    public LocalizedButton()
+    {
+    }
+}
+</file>
+
+<file path="Assets/Game/Scripts/UI/Pause.uxml">
+<UnityEngine.UIElements.UXML editor-extension-mode="False">
+    <Style src="project://database/Assets/Game/Scripts/UI/Default.uss?fileID=7433441132597879392&amp;guid=d7547f06d15fd2040b0f7e59abff3d72&amp;type=3#Default"/>
+    <UnityEngine.UIElements.Button text="" name="pause" display-tooltip-when-elided="true" icon-image="" class="pause-button" style="background-image: url(&quot;project://database/Assets/Game/Sprites/SVG/pause.svg?fileID=7388822144124034973&amp;guid=67991c3ef6136a346bf619f621d3809d&amp;type=3#pause&quot;); max-width: 40px; max-height: 40px; aspect-ratio: 1; background-color: rgba(188, 188, 188, 0);"/>
+    <UnityEngine.UIElements.VisualElement name="Fade" enabled="true" focusable="false" style="flex-grow: 1; background-color: rgba(0, 0, 0, 0.5); position: absolute; width: 100%; height: 100%;">
+        <UnityEngine.UIElements.VisualElement name="Menu" style="flex-grow: 1; width: 25%; align-self: center; align-content: flex-start; justify-content: center; background-color: rgba(0, 0, 0, 0);">
+            <UnityEngine.UIElements.Button text="Continue" name="Continue" class="default-button"/>
+            <UnityEngine.UIElements.Button text="Back to menu" name="BackToMenu" class="default-button"/>
+        </UnityEngine.UIElements.VisualElement>
+    </UnityEngine.UIElements.VisualElement>
+</UnityEngine.UIElements.UXML>
+</file>
+
+<file path="Assets/Game/Scripts/UI/Player.uxml">
+<ui:UXML xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" noNamespaceSchemaLocation="../../../../UIElementsSchema/UIElements.xsd" editor-extension-mode="False">
+    <Style src="project://database/Assets/Game/Scripts/UI/Default.uss?fileID=7433441132597879392&amp;guid=d7547f06d15fd2040b0f7e59abff3d72&amp;type=3#Default"/>
+    <ui:Label text="MaxRandom90" name="name" class="default-text-field" style="width: auto; align-content: stretch; align-self: center; justify-content: center; align-items: center; flex-direction: row; -unity-text-align: middle-center; white-space: nowrap; margin-left: 0; margin-top: 0; margin-right: 0; margin-bottom: 0; padding-top: 10px; padding-right: 10px; padding-bottom: 10px; padding-left: 10px; text-overflow: clip;"/>
+</ui:UXML>
+</file>
+
+<file path="Assets/Game/Scripts/UI/UIMenu.cs">
+using TriInspector;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+[RequireComponent(typeof(PanelRenderer))]
+public class UIMenu : MonoBehaviour
+{
+    [SerializeField, RequiredGet(IncludeSelf = true)] private PanelRenderer doc;
+    [SerializeField] private UISettings settings;
+    [SerializeField] private UIPlayMenu menu;
+    private VisualElement ui;
+
+    private Button playButton;
+    private Button settingsButton;
+    private Button quitButton;
+
+    private void OnEnable()
+    {
+        doc.RegisterUIReloadCallback(OnUIReload);
+    }
+
+    private void OnDisable()
+    {
+        doc.UnregisterUIReloadCallback(OnUIReload);
+    }
+
+    private void OnUIReload(PanelRenderer renderer, VisualElement rootElement, int v)
+    {
+        ui = rootElement;
+        playButton = ui.Q<Button>("Play");
+        settingsButton = ui.Q<Button>("Settings");
+        quitButton = ui.Q<Button>("Quit");
+
+        playButton.clicked += OnPlay;
+        settingsButton.clicked += OnSettings;
+        quitButton.clicked += OnQuit;
+    }
+
+    private void OnDestroy()
+    {
+        if(playButton != null) playButton.clicked -= OnPlay;
+        if (settingsButton != null) settingsButton.clicked -= OnSettings;
+        if (quitButton != null) quitButton.clicked -= OnQuit;
+    }
+
+    private void OnPlay()
+    {
+        menu.SetEnable(true);
+    }
+
+    private void OnSettings()
+    {
+        settings.SetEnable(true);
+    }
+
+    private void OnQuit()
+    {
+        Application.Quit();
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#endif
+    }
+}
+</file>
+
+<file path="Assets/Game/Scripts/UI/UIPause.cs">
+using System;
+using System.Collections.Generic;
+using TriInspector;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UIElements;
+
+[RequireComponent(typeof(UIDocument))]
+public partial class UIPause : MonoBehaviour
+{
+    [SerializeField, RequiredGet(IncludeSelf = true)] private UIDocument doc;
+    private VisualElement ui;
+    [SerializeReference, TableList] private List<UIPart> parts = new ()
+    {
+        new PauseMenu(),
+    };
+
+    private void Awake()
+    {
+        ui = doc.rootVisualElement;
+
+        foreach (var part in parts)
+            part.OnInit(this);
+    }
+
+    private void OnDestroy()
+    {
+        foreach (var part in parts)
+            part.OnShutdown(this);
+    }
+
+    private interface UIPart
+    {
+        void OnInit(UIPause massage);
+        void OnShutdown(UIPause massage);
+    }
+
+    [Serializable]
+    private class PauseMenu : UIPart
+    {
+        [SerializeField] private InputActionAsset action;
+        private Button pauseButton;
+        private Button continueButton;
+        private Button backToMenuButton;
+        private VisualElement menuRoot;
+
+        public void OnInit(UIPause massage)
+        {
+            var ui = massage.ui;
+            pauseButton = ui.Q<Button>("pause");
+            continueButton = ui.Q<Button>("Continue");
+            backToMenuButton = ui.Q<Button>("BackToMenu");
+
+            menuRoot = ui.Q<VisualElement>("Fade");
+            menuRoot.style.display = DisplayStyle.None;
+
+            action.FindAction("ESC").performed += OnESC;
+
+            pauseButton.clicked += OnPause;
+            continueButton.clicked += OnContinue;
+            backToMenuButton.clicked += OnBackToMenu;
+        }
+
+        private void OnESC(InputAction.CallbackContext context)
+        {
+            menuRoot.style.display = menuRoot.style.display == DisplayStyle.None? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        private void OnPause()
+        {
+            menuRoot.style.display = DisplayStyle.Flex;
+        }
+
+        private void OnContinue()
+        {
+            menuRoot.style.display = DisplayStyle.None;
+        }
+
+        private void OnBackToMenu()
+        {
+            if(Player.current != null &&
+               Player.current.isServer &&
+               Player.current.isClient)
+                NetGame.singleton.StopHost();
+            else
+                NetGame.singleton.StopClient();
+        }
+
+        public void OnShutdown(UIPause massage)
+        {
+            action.FindAction("ESC").performed -= OnESC;
+            pauseButton.clicked -= OnPause;
+            continueButton.clicked -= OnContinue;
+            backToMenuButton.clicked -= OnBackToMenu;
+        }
+    }
+}
+</file>
+
+<file path="Assets/Game/Sprites/SVG/itch.svg">
+<svg class="svgicon icon_itchio_full mini_logo" fill="white" aria-hidden="" width="65" version="1.1" role="img" height="16" viewBox="0 0 775 199">
+  <path d="M253.95 174.12V70.95h34.81v103.17h-34.81zm17.614-111.56q-8.808 0-13.63-4.404-4.614-4.403-4.614-11.743 0-6.92 4.613-11.743 4.823-4.823 13.63-4.823 8.808 0 13.422 4.823 4.823 4.823 4.823 11.743 0 7.34-4.823 11.743-4.613 4.404-13.42 4.404zM340.7 176.22q-15.1 0-22.86-7.97-7.548-8.177-7.548-22.647v-48.86h-13.84V70.948h13.84V45.784h34.81V70.95h22.65v25.79H345.1v43.828q0 4.824 1.888 6.92 2.097 1.888 6.29 1.888 5.663 0 12.373-5.033l7.97 22.858q-6.08 4.2-13.84 6.71-7.76 2.31-19.08 2.31zm85.62 0q-23.907 0-37.747-13.63-13.63-13.632-13.63-39.635 0-18.873 7.758-31.665 7.97-13.21 19.93-17.825 12.58-4.823 23.28-4.823 13.42 0 22.44 5.452 9.02 5.243 13.21 11.534 4.41 6.29 6.29 9.856l-24.11 15.518q-3.35-6.92-7.34-10.905-3.98-3.984-9.64-3.984-7.97 0-12.58 6.29-4.61 6.292-4.61 19.084 0 13.84 5.45 20.34 5.45 6.502 15.52 6.502 7.97 0 13.21-2.94 5.45-2.94 10.277-7.55l11.115 26q-5.034 4.19-14.89 8.39-9.856 3.98-23.906 3.98zm50.65-2.1V34.04h35.02v42.57q4.403-3.146 10.694-5.452 6.29-2.517 15.1-2.517 18.453 0 27.47 10.49 9.227 10.49 9.227 29.57v65.43h-35.02v-61.24q0-8.8-3.35-12.79-3.35-4.19-8.81-4.19-4.61 0-8.6 2.1-3.98 2.1-6.71 4.41v71.72h-35.02zm124.4 2.1q-8.39 0-13.212-4.823-4.823-4.823-4.823-12.372 0-7.55 4.823-12.582 4.823-5.033 13.21-5.033 7.97 0 12.793 5.033 4.83 5.033 4.83 12.582 0 7.55-4.82 12.372-4.61 4.823-12.79 4.823zm25.75-2.1V70.95h34.81v103.17h-34.81zm17.61-111.54q-8.81 0-13.632-4.404-4.613-4.404-4.613-11.743 0-6.92 4.613-11.743 4.823-4.823 13.63-4.823 8.808 0 13.422 4.823 4.823 4.823 4.823 11.743 0 7.34-4.823 11.743-4.613 4.404-13.42 4.404zm78.67 113.64q-12.164 0-21.6-3.984-9.437-4.194-16.147-11.324-6.5-7.34-10.066-17.196-3.355-10.066-3.355-21.81 0-17.404 7.55-30.406 7.758-12.792 19.292-17.825 11.743-5.033 24.325-5.033 18.03 0 29.77 8.388 11.95 8.388 16.78 20.97 4.82 12.582 4.82 23.906 0 11.743-3.57 21.81-3.35 9.855-10.07 17.195-6.5 7.13-16.15 11.33-9.435 3.99-21.6 3.99zm0-26.842q8.807 0 12.79-7.34 3.985-7.55 3.985-20.13 0-11.954-4.194-19.084-4.19-7.13-12.58-7.13-8.18 0-12.37 7.13-4.19 7.13-4.19 19.083 0 12.582 3.99 20.13 4.2 7.34 12.58 7.34z"/>
+  <path d="M28.832 1.228C19.188 6.954.186 28.785.004 34.51v9.478c0 12.014 11.23 22.572 21.424 22.572 12.24 0 22.44-10.146 22.442-22.187 0 12.04 9.85 22.187 22.093 22.187 12.242 0 21.776-10.146 21.776-22.187 0 12.04 10.47 22.187 22.71 22.187h.22c12.24 0 22.72-10.146 22.72-22.187 0 12.04 9.53 22.187 21.77 22.187s22.09-10.146 22.09-22.187c0 12.04 10.2 22.187 22.44 22.187 10.19 0 21.42-10.557 21.42-22.572V34.51c-.19-5.725-19.19-27.556-28.83-33.282-29.97-1.053-50.76-1.234-81.73-1.23C79.59 0 37.36.483 28.83 1.228zm58.753 59.674c-1.166 2.046-2.627 3.903-4.308 5.546-4.62 4.52-10.956 7.32-17.94 7.32-6.985 0-13.356-2.8-17.976-7.322-1.67-1.64-2.94-3.394-4.11-5.436v.004c-1.16 2.046-2.79 3.798-4.46 5.44-4.62 4.52-10.99 7.317-17.97 7.317-.84 0-1.71-.23-2.42-.47-.982 10.25-1.4 20.04-1.545 27.19v.04c-.02 3.63-.035 6.61-.054 10.75.19 21.51-2.13 69.7 9.48 81.54 17.99 4.2 51.094 6.11 84.31 6.12h.003c33.214-.01 66.32-1.92 84.31-6.11 11.61-11.843 9.29-60.033 9.48-81.536-.017-4.14-.034-7.122-.053-10.75v-.04c-.15-7.142-.565-16.935-1.55-27.183-.71.24-1.587.473-2.43.473-6.98 0-13.354-2.797-17.975-7.316-1.675-1.644-3.3-3.396-4.463-5.44l-.005-.006c-1.166 2.04-2.437 3.797-4.112 5.436-4.62 4.522-10.99 7.322-17.973 7.322s-13.32-2.8-17.94-7.32c-1.68-1.644-3.14-3.5-4.31-5.547-1.163 2.04-2.59 3.907-4.266 5.546-4.62 4.52-10.99 7.32-17.98 7.32-.244 0-.49-.01-.73-.02h-.008c-.243.01-.486.02-.73.02-6.986 0-13.357-2.8-17.978-7.32-1.678-1.64-3.106-3.503-4.27-5.544zM69.123 84.775l-.002.008h.02c7.31.016 13.81 0 21.85 8.783 6.34-.663 12.95-.996 19.58-.985h.01c6.63-.01 13.24.33 19.58.99 8.05-8.78 14.54-8.76 21.85-8.78h.02v-.01c3.458 0 17.27 0 26.9 27.04l10.347 37.1c7.665 27.6-2.453 28.28-15.073 28.3-18.72-.69-29.08-14.29-29.08-27.88-10.36 1.7-22.45 2.55-34.535 2.55h-.005c-12.086 0-24.172-.85-34.53-2.55 0 13.59-10.36 27.18-29.078 27.88-12.62-.02-22.74-.7-15.073-28.29l10.34-37.1c9.63-27.04 23.45-27.04 26.9-27.04zm41.44 21.25v.007c-.017.017-19.702 18.096-23.24 24.526l12.89-.516v11.24c0 .527 5.174.313 10.35.074h.007c5.177.24 10.35.453 10.35-.073v-11.24l12.89.514c-3.538-6.43-23.24-24.525-23.24-24.525v-.006l-.002.002z"/>
+</svg>
+</file>
+
+<file path="Assets/Game/Sprites/SVG/pause.svg">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" fill="white">
+  <rect x="6" y="4" width="4" height="16" rx="1" />
+  <rect x="14" y="4" width="4" height="16" rx="1" />
+</svg>
+</file>
+
+<file path="ProjectSettings/EditorBuildSettings.asset">
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1045 &1
+EditorBuildSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Game/Scenes/Bootstrap.unity
+    guid: 8a27b2af005884d4d8244718e0fb66bf
+  - enabled: 1
+    path: Assets/Game/Scenes/Menu.unity
+    guid: 830872955f6aca74291b6501a0d057be
+  - enabled: 1
+    path: Assets/Game/Scenes/Room.unity
+    guid: 7a44854462fb1614893952333453594b
+  m_configObjects:
+    com.unity.addressableassets: {fileID: 11400000, guid: c85cb494906e79f438a9875de143c8ca, type: 2}
+    com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
+    com.unity.localization.settings: {fileID: 11400000, guid: dcd7a48190216cf43b1ec38172f5ebb6, type: 2}
+</file>
+
+<file path="ProjectSettings/ProjectVersion.txt">
+m_EditorVersion: 6000.6.2f1
+m_EditorVersionWithRevision: 6000.6.2f1 (770e33f6875c)
+</file>
+
+<file path="ProjectSettings/TagManager.asset">
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!78 &1
+TagManager:
+  serializedVersion: 3
+  tags: []
+  layers:
+  - Default
+  - TransparentFX
+  - Ignore Raycast
+  - 
+  - Water
+  - UI
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  m_SortingLayers:
+  - name: Sky
+    uniqueID: 1529142157
+    locked: 0
+  - name: Default
+    uniqueID: 0
+    locked: 0
+  m_RenderingLayers:
+  - Default
+  m_MigratedRenderPipelines: []
+</file>
+
+<file path="Assets/Game/Scripts/UI/PlayMenu/PlayMenu.uxml">
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
+    <Style src="project://database/Assets/Game/Scripts/UI/Settings/SettingsStyle.uss?fileID=7433441132597879392&amp;guid=24d13e70c70998541971a72ab547a35c&amp;type=3#SettingsStyle"/>
+    <Style src="project://database/Assets/Game/Scripts/UI/Default.uss?fileID=7433441132597879392&amp;guid=d7547f06d15fd2040b0f7e59abff3d72&amp;type=3#Default"/>
+    <ui:VisualElement name="PlayMenuRoot" class="settings-panel" style="width: auto;">
+        <ui:VisualElement name="PaginationBar" class="pagination-bar" style="align-content: auto; align-items: auto; height: 15%;">
+            <ui:Button text="Главное" name="TabButton_Main" class="pagination-button pagination-button--active">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GUID:d697420ce0149ab4aadbc783c6165e97" entry="Id(28063557537792)"/>
+                </Bindings>
+            </ui:Button>
+            <ui:Button text="Графика" name="TabButton_Graphics" class="pagination-button">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GUID:d697420ce0149ab4aadbc783c6165e97" entry="Id(28155752534016)"/>
+                </Bindings>
+            </ui:Button>
+            <ui:Button text="Управление" name="TabButton_Controls" class="pagination-button">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GUID:d697420ce0149ab4aadbc783c6165e97" entry="Id(28482983743488)"/>
+                </Bindings>
+            </ui:Button>
+            <ui:Button text="Выйти" name="TabButton_Exit" class="pagination-button">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GUID:d697420ce0149ab4aadbc783c6165e97" entry="Id(247650635776)"/>
+                </Bindings>
+            </ui:Button>
+        </ui:VisualElement>
+        <ui:VisualElement name="Tab_Main" class="tab-content tab-active">
+            <ui:ListView name="RoomList" item-template="project://database/Assets/Game/Scripts/UI/PlayMenu/RoomButton.uxml?fileID=9197481963319205126&amp;guid=061b3511916cbb44a8c120f44f9f6f03&amp;type=3#RoomButton" show-border="false" style="height: 100%; width: 100%; position: relative; font-size: 24px; color: rgb(255, 255, 255); -unity-text-outline-width: 3px; -unity-text-outline-color: rgb(255, 255, 255); -unity-text-align: middle-center;"/>
+        </ui:VisualElement>
+        <ui:VisualElement name="Tab_Graphics" class="tab-content">
+            <ui:VisualElement name="Vert" style="flex-grow: 1; flex-direction: row; width: auto; height: auto; align-items: center; align-self: auto; align-content: auto; justify-content: space-between; max-height: 15%; min-height: 150px;">
+                <ui:TextField label="Name" placeholder-text="MY SERVER" name="TextField" value="MY SERVER" class="default-text-field" style="width: 50%; background-color: var(--primary-color);"/>
+                <ui:Toggle label="Is Public" name="hdrToggle" value="true" focusable="false" class="settings-toggle" style="font-size: 45px; align-self: center;"/>
+            </ui:VisualElement>
+            <ui:Button text="Применить" name="Create" enabled="true" class="default-button" style="flex-direction: column; bottom: auto; top: auto; left: auto; height: auto; min-height: 50px; max-height: 15%; margin-left: 20px; margin-right: 20px;">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GUID:d697420ce0149ab4aadbc783c6165e97" entry="Id(28155752534016)"/>
+                </Bindings>
+            </ui:Button>
+        </ui:VisualElement>
+        <ui:VisualElement name="Tab_Controls" class="tab-content">
+            <ui:TextField label="Code" placeholder-text="Сapital letters only" name="TextField" max-length="5" keyboard-type="ASCIICapable" auto-correction="false" value="" class="default-text-field" style="width: auto; min-height: 50px; max-height: 15%; margin-left: 20px; margin-right: 20px; background-color: var(--primary-color);"/>
+            <ui:Button text="Применить" name="applyButton" enabled="true" class="default-button" style="flex-direction: column; bottom: auto; top: auto; left: auto; height: auto; min-height: 50px; max-height: 15%; margin-left: 20px; margin-right: 20px;">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GUID:d697420ce0149ab4aadbc783c6165e97" entry="Id(28155752534016)"/>
+                </Bindings>
+            </ui:Button>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>
+</file>
+
+<file path="Assets/Game/Scripts/UI/Settings/SettingsPanel.uxml">
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
+    <Style src="project://database/Assets/Game/Scripts/UI/Settings/SettingsStyle.uss?fileID=7433441132597879392&amp;guid=24d13e70c70998541971a72ab547a35c&amp;type=3#SettingsStyle"/>
+    <ui:VisualElement name="SettingsRoot" class="settings-panel" style="width: auto;">
+        <ui:VisualElement name="PaginationBar" class="pagination-bar" style="align-content: auto; align-items: auto; height: 15%;">
+            <ui:Button text="Главное" name="TabButton_Main" class="pagination-button pagination-button--active">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GUID:d697420ce0149ab4aadbc783c6165e97" entry="Id(394086371328)"/>
+                </Bindings>
+            </ui:Button>
+            <ui:Button text="Графика" name="TabButton_Graphics" class="pagination-button">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GUID:d697420ce0149ab4aadbc783c6165e97" entry="Id(447710547968)"/>
+                </Bindings>
+            </ui:Button>
+            <ui:Button text="Управление" name="TabButton_Controls" class="pagination-button">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GUID:d697420ce0149ab4aadbc783c6165e97" entry="Id(513452068864)"/>
+                </Bindings>
+            </ui:Button>
+            <ui:Button text="Выйти" name="TabButton_Exit" class="pagination-button">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GUID:d697420ce0149ab4aadbc783c6165e97" entry="Id(247650635776)"/>
+                </Bindings>
+            </ui:Button>
+        </ui:VisualElement>
+        <ui:VisualElement name="Tab_Main" class="tab-content tab-active">
+            <ui:ScrollView class="tab-scroll">
+                <ui:TextField label="Name" placeholder-text="Player" name="TextField" value="Player" class="default-text-field" style="width: auto; background-color: var(--primary-color);">
+                    <Bindings>
+                        <ui:DataBinding property="value" data-source="project://database/Assets/Resources/Settings.asset?fileID=11400000&amp;guid=2d64c267e6542624297a9f887b1f944a&amp;type=2#Settings" data-source-path="PlayerName" binding-mode="TwoWay"/>
+                    </Bindings>
+                </ui:TextField>
+                <ui:DropdownField name="Language_Dropdown" choices="" index="2" focusable="false" label="Language" class="settings-dropdown" style="-unity-text-generator: standard;"/>
+            </ui:ScrollView>
+        </ui:VisualElement>
+        <ui:VisualElement name="Tab_Graphics" class="tab-content">
+            <ui:ScrollView class="tab-scroll">
+                <ui:DropdownField label="Render Scale" name="renderScale" choices="High,Medium,Low,Very Low" index="2" focusable="false" tabindex="13" language-direction="Inherit" class="settings-dropdown" style="-unity-text-generator: standard;">
+                    <Bindings>
+                        <ui:DataBinding property="index" data-source-path="renderScaleQuality" data-source="project://database/Assets/Resources/Settings.asset?fileID=11400000&amp;guid=2d64c267e6542624297a9f887b1f944a&amp;type=2#Settings" binding-mode="TwoWay"/>
+                    </Bindings>
+                </ui:DropdownField>
+                <ui:VisualElement name="advancedOptionsContainer" picking-mode="Position" enabled="false" style="position: relative; width: auto; height: auto;">
+                    <ui:Label text="Additional zoom settings" class="subsection-title"/>
+                    <ui:DropdownField label="Upscaling Filter" name="upscalingFilter" choices="Automatic,Bilinear,Nearest-Neighbor,FidelityFX,Spatial-Temporal" index="1" focusable="false" class="settings-dropdown">
+                        <Bindings>
+                            <ui:DataBinding property="index" data-source-path="UpscalingFilterSelection" data-source="project://database/Assets/Resources/Settings.asset?fileID=11400000&amp;guid=2d64c267e6542624297a9f887b1f944a&amp;type=2#Settings" binding-mode="TwoWay"/>
+                        </Bindings>
+                    </ui:DropdownField>
+                </ui:VisualElement>
+                <ui:DropdownField label="Anti-Aliasing" name="antiAliasing" choices="Disabled,MSAA x2,MSAA x4,MSAA x8" index="2" focusable="false" class="settings-dropdown" style="-unity-text-generator: standard;">
+                    <Bindings>
+                        <ui:DataBinding property="index" data-source-path="QualityMSAA" data-source="project://database/Assets/Resources/Settings.asset?fileID=11400000&amp;guid=2d64c267e6542624297a9f887b1f944a&amp;type=2#Settings" binding-mode="TwoWay"/>
+                    </Bindings>
+                </ui:DropdownField>
+                <ui:Toggle label="HDR" name="hdrToggle" value="false" focusable="false" class="settings-toggle">
+                    <Bindings>
+                        <ui:DataBinding property="value" data-source-path="IsAllowHDR" data-source="project://database/Assets/Resources/Settings.asset?fileID=11400000&amp;guid=2d64c267e6542624297a9f887b1f944a&amp;type=2#Settings" binding-mode="TwoWay"/>
+                    </Bindings>
+                </ui:Toggle>
+            </ui:ScrollView>
+        </ui:VisualElement>
+        <ui:VisualElement name="Tab_Controls" class="tab-content">
+            <ui:ScrollView class="tab-scroll">
+                <ui:Label text="Soon..." class="tab-placeholder"/>
+            </ui:ScrollView>
+        </ui:VisualElement>
+        <ui:Button text="Применить" name="applyButton" enabled="true" class="default-button" style="flex-direction: column; bottom: auto; top: auto; left: auto; height: 10%;">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="GUID:d697420ce0149ab4aadbc783c6165e97" entry="Id(323554955264)"/>
+            </Bindings>
+        </ui:Button>
+    </ui:VisualElement>
+</ui:UXML>
+</file>
+
+<file path="Assets/Game/Scripts/UI/Settings/SettingsProfile.cs">
+using TriInspector;
+using Unity.Properties;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.SocialPlatforms.Impl;
+using UnityEngine.UIElements;
+
+/// <summary>
+/// Все данные сохранены в PlayerPrefs, Эта штука лишь интерфейс над ними
+/// </summary>
+[CreateAssetMenu(fileName = "SettingsProfile", menuName = "Game/SettingsProfile")]
+public class SettingsProfile : ScriptableObject, IDataSourceViewHashProvider
+{
+    [SerializeField, DontCreateProperty] private UniversalRenderPipelineAsset PC_reference;
+    [SerializeField, DontCreateProperty] private UniversalRenderPipelineAsset Mobile_reference;
+    [Header("Main")]
+    [CreateProperty, ShowInInspector] public string Language
+    {
+        get
+        {
+            return PlayerPrefs.GetString("selected-locale");
+        }
+        set
+        {
+            PlayerPrefs.GetString("selected-locale", value);
+        }
+    }
+    [Header("Graphics")]
+    [CreateProperty, ShowInInspector] public float renderScale
+    {
+        get
+        {
+            if (Application.isPlaying)
+            {
+                return PlayerPrefs.GetFloat("nativeRenderScale", URPAsset.renderScale);
+            }
+            else
+            {
+                return PlayerPrefs.GetFloat("nativeRenderScale");
+            }
+        }
+        set
+        {
+            PlayerPrefs.SetFloat("nativeRenderScale", Mathf.Clamp(value, 0.5f, 2));
+            Publish();
+        }
+    }
+    [CreateProperty, ShowInInspector] public int renderScaleQuality
+    {
+        get
+        {
+            var storedValue = 1f;
+            if (Application.isPlaying)
+            {
+                storedValue = PlayerPrefs.GetFloat("nativeRenderScale", URPAsset.renderScale);
+            }
+            else
+            {
+                storedValue = PlayerPrefs.GetFloat("nativeRenderScale");
+            }
+
+            int index = Mathf.RoundToInt((1f - storedValue) * 4f);
+            return index;
+        }
+        set
+        {
+            PlayerPrefs.SetFloat("nativeRenderScale", 1f - ((int)value) * 0.25f);
+            Publish();
+        }
+    }
+    [CreateProperty, ShowInInspector] public bool IsAllowHDR
+    {
+        get
+        {
+            if (Application.isPlaying)
+                return System.Convert.ToBoolean(PlayerPrefs.GetInt("IsAllowHDR", System.Convert.ToInt32(URPAsset.supportsHDR)));
+            else
+                return System.Convert.ToBoolean(PlayerPrefs.GetInt("IsAllowHDR"));
+        }
+        set
+        {
+            PlayerPrefs.SetInt("IsAllowHDR", System.Convert.ToInt32(value));
+            Publish();
+        }
+    }
+    public static MsaaQuality MSAA
+    {
+        get
+        {
+            if (Application.isPlaying)
+                return (MsaaQuality)PlayerPrefs.GetInt("MSAAQuality", URPAsset.msaaSampleCount);
+            else
+                return (MsaaQuality)PlayerPrefs.GetInt("MSAAQuality");
+        }
+        set
+        {
+            PlayerPrefs.SetInt("MSAAQuality", (int)value);
+        }
+    }
+    public static UpscalingFilterSelection UpscalingFilter
+    {
+        get
+        {
+            if (Application.isPlaying)
+                return (UpscalingFilterSelection)PlayerPrefs.GetInt("UpscalingFilter", (int)URPAsset.upscalingFilter);
+            else
+                return (UpscalingFilterSelection)PlayerPrefs.GetInt("UpscalingFilter");
+        }
+        set
+        {
+            PlayerPrefs.SetInt("UpscalingFilter", (int)value);
+        }
+    }
+    public static string PlayerDefaultName;
+    [CreateProperty, ShowInInspector] public string PlayerName
+    {
+        get
+        {
+            if(PlayerDefaultName == null)
+                PlayerDefaultName = GenerateRandomName();
+            return PlayerPrefs.GetString("player_name", PlayerDefaultName);
+        }
+        set
+        {
+            PlayerPrefs.SetString("player_name", value);
+            PlayerPrefs.Save();
+        }
+    }
+    [CreateProperty, ShowInInspector] public int UpscalingFilterSelection
+    {
+        get
+        {
+            return (int)UpscalingFilter;
+        }
+        set
+        {
+            UpscalingFilter = (UpscalingFilterSelection)value;
+        }
+    }
+    [CreateProperty, ShowInInspector] public int QualityMSAA
+    {
+        get
+        {
+            return Mathf.RoundToInt(Mathf.Log((int)MSAA,2));
+        }
+        set
+        {
+            MSAA = (MsaaQuality)(Mathf.Pow(2, value));
+            Publish();
+        }
+    }
+
+    private int m_viewVersion;
+    private int m_applyVersion;
+    public bool HasChange => GetViewHashCode() != GetApplyHashCode();
+    public long GetViewHashCode() => m_viewVersion;
+    public long GetApplyHashCode() => m_applyVersion;
+    #region URP
+
+    private static UniversalRenderPipelineAsset m_OriginalURPAsset;
+    private static UniversalRenderPipelineAsset m_URPAsset;
+    public static UniversalRenderPipelineAsset URPAsset
+    {
+        get
+        {
+            if(m_URPAsset == null)
+            {
+#if UNITY_STANDALONE
+                m_OriginalURPAsset = Setup.profile.PC_reference;
+#elif UNITY_ANDROID
+                m_OriginalURPAsset = Setup.profile.Mobile_reference;
+#endif
+                if (m_OriginalURPAsset != null)
+                {
+                    m_URPAsset = Instantiate(m_OriginalURPAsset);
+                    GraphicsSettings.defaultRenderPipeline = m_URPAsset;
+                    QualitySettings.renderPipeline = m_URPAsset;
+                }
+            }
+            return m_URPAsset;
+        }
+    }
+#endregion
+    public void Apply()
+    {
+        ///GRAPHICS
+        URPAsset.msaaSampleCount = (int)MSAA;
+        URPAsset.renderScale = renderScale;
+        URPAsset.supportsHDR = IsAllowHDR;
+        
+        m_applyVersion = m_viewVersion;
+    }
+#if UNITY_EDITOR
+    public void Unload(UnityEditor.PlayModeStateChange playMode)
+    {
+        if (playMode == PlayModeStateChange.ExitingPlayMode)
+        {
+            GraphicsSettings.defaultRenderPipeline = m_OriginalURPAsset;
+            QualitySettings.renderPipeline = m_OriginalURPAsset;
+            Destroy(m_URPAsset);
+            UnityEditor.EditorApplication.playModeStateChanged -= Unload;
+        }
+    }
+#endif
+    public void Publish()
+    {
+        ++m_viewVersion;
+    }
+
+    public static float RoundToDecimalPlaces(float value, int decimalPlaces)
+    {
+        float multiplier = Mathf.Pow(10, decimalPlaces);
+        return Mathf.Round(value * multiplier) / multiplier;
+    }
+
+    // Списки для генерации
+    private static readonly string[] FirstNames =
+    {
+        "John", "Mike", "Alex", "Max", "Nick", "Sam", "Leo", "Dan",
+        "Kate", "Anna", "Lily", "Emma", "Sara", "Mia", "Zoe", "Ivy"
+    };
+
+    private static readonly string[] LastNames =
+    {
+        "Hook", "Smith", "Stone", "Wolf", "Fox", "Kane", "Reed", "Cole",
+        "Hart", "Gray", "Shaw", "Cross", "Frost", "Wild", "Storm"
+    };
+
+    private static string GenerateRandomName()
+    {
+        string first = FirstNames[Random.Range(0, FirstNames.Length)];
+        string last = LastNames[Random.Range(0, LastNames.Length)];
+        int number = Random.Range(100, 1000); // 100..999
+
+        return $"{first}{last}{number}"; // JohnHook123
+    }
+}
+</file>
+
+<file path="Assets/Game/Scripts/UI/Settings/SettingsStyle.uss">
+:root {
+    --primary-color: rgb(0, 211, 126);
+    --secondary-color: rgb(0, 134, 80);
+
+    /* Äîïîëíèòåëüíûå âàðèàöèè çåëžíîãî */
+    --primary-hover: rgb(0, 170, 100);              /* hover / selected */
+    --primary-focus: rgb(80, 230, 160);             /* ôîêóñ, ñâåòëåå îñíîâíîãî */
+    --primary-transparent: rgba(0, 211, 126, 0.3);  /* ïîëóïðîçðà÷íûé ôîí */
+    --primary-dragger-hover: rgb(60, 230, 150);     /* ñêðîëëáàð hover */
+    --primary-dragger-active: rgb(120, 240, 180);   /* ñêðîëëáàð active */
+    --primary-shadow: rgb(0, 90, 55);               /* òåíü òåêñòà êíîïêè */
+    --toggle-off-color: rgb(0, 100, 60);            /* ôîí toggle â âûêëþ÷åííîì ñîñòîÿíèè */
+}
+
+.settings-panel {
+    background-color: rgba(30, 30, 30, 0.9);
+    border-radius: 15px;
+    padding: 20px;
+    margin: 10px;
+    border-left-color: rgb(255, 255, 255);
+    border-right-color: rgb(255, 255, 255);
+    border-top-color: rgb(255, 255, 255);
+    border-bottom-color: rgb(255, 255, 255);
+    border-width: 2px;
+    flex-direction: column;
+    bottom: 5%;
+    left: 10%;
+    top: 5%;
+    right: 10%;
+    position: absolute;
+    align-items: stretch;
+    align-content: auto;
+    width: 10px;
+    height: auto;
+    justify-content: space-between;
+}
+
+.settings-title {
+    font-size: 28px;
+    -unity-text-align: middle-center;
+    color: white;
+    margin-bottom: 20px;
+}
+
+.subsection-title {
+    font-size: 18px;
+    color: var(--primary-color);
+    margin-top: 15px;
+    margin-bottom: 10px;
+    -unity-text-align: upper-left;
+}
+
+.hidden {
+    display: none;
+}
+
+.settings-slider {
+    margin-bottom: 15px;
+    font-size: 20px;
+    color: white;
+}
+
+.settings-slider > .unity-slider__label {
+    -unity-text-align: middle-left;
+}
+
+.settings-slider .unity-base-slider__tracker {
+    background-color: var(--primary-color);
+    border-radius: 5px;
+}
+
+.settings-slider .unity-base-slider__thumb {
+    background-color: white;
+    border-width: 2px;
+    border-color: var(--primary-color);
+    border-radius: 10px;
+    width: 20px;
+    height: 20px;
+}
+
+.settings-dropdown {
+    margin-bottom: 12px;
+    font-size: 18px;
+    color: white;
+    -unity-text-align: upper-left;
+}
+
+.settings-dropdown > .unity-dropdown-field__label {
+    color: rgb(255, 255, 255);
+    -unity-text-align: middle-left;
+}
+
+.settings-dropdown .unity-popup-field__input {
+    background-color: rgb(50, 50, 50);
+    border-radius: 10px;
+    border-left-color: var(--primary-color);
+    border-right-color: var(--primary-color);
+    border-top-color: var(--primary-color);
+    border-bottom-color: var(--primary-color);
+    color: white;
+    -unity-text-align: upper-right;
+    -unity-font-style: normal;
+}
+
+.settings-toggle {
+    margin-bottom: 15px;
+    font-size: 18px;
+    color: white;
+    -unity-text-align: upper-left;
+}
+
+.settings-toggle .unity-toggle__checkmark {
+    border-radius: 10px;
+    border-width: 2px;
+    border-color: var(--primary-color);
+    background-color: var(--toggle-off-color);
+    align-items: stretch;
+    flex-direction: column;
+    position: relative;
+    max-height: none;
+    max-width: none;
+    justify-content: flex-start;
+    min-width: 45px;
+    min-height: 45px;
+    margin-left: 50px;
+}
+
+.settings-toggle .unity-toggle__checkmark--checked {
+    background-color: var(--primary-color);
+}
+
+.default-button {
+    border-top-left-radius: 15px;
+    border-top-right-radius: 15px;
+    border-bottom-left-radius: 15px;
+    border-bottom-right-radius: 15px;
+    border-left-color: rgb(255, 255, 255);
+    border-right-color: rgb(255, 255, 255);
+    border-top-color: rgb(255, 255, 255);
+    border-bottom-color: rgb(255, 255, 255);
+    background-color: var(--primary-color);
+    -unity-background-image-tint-color: rgb(255, 255, 255);
+    -unity-background-scale-mode: stretch-to-fill;
+    background-position-y: center;
+    background-position-x: center;
+    font-size: 24px;
+    -unity-text-outline-color: rgb(255, 255, 255);
+    -unity-text-outline-width: 5px;
+    text-shadow: 2px 2px 2px var(--primary-shadow);
+    -unity-text-align: middle-center;
+    color: rgb(255, 255, 255);
+    letter-spacing: 5px;
+    padding-bottom: 10px;
+    margin-top: 20px;
+    margin-bottom: 20px;
+    transition-duration: 100ms;
+    transition-delay: 0ms;
+    transition-timing-function: ease-out-bounce;
+}
+
+.default-button:hover {
+    scale: 1.02 1.02 1.02;
+    transition-duration: 100ms;
+    transition-delay: 0ms;
+    background-color: var(--primary-hover);
+    color: rgb(242, 242, 242);
+    -unity-text-outline-color: rgb(242, 242, 242);
+    border-left-color: rgb(242, 242, 242);
+    border-right-color: rgb(242, 242, 242);
+    border-top-color: rgb(242, 242, 242);
+    border-bottom-color: rgb(242, 242, 242);
+    transition-timing-function: ease-out-bounce;
+}
+
+.settings-slider:focus,
+.settings-dropdown:focus,
+.settings-toggle:focus {
+    border-color: transparent;
+    background-color: inherit;
+}
+
+.settings-dropdown .unity-popup-field__input:focus {
+    border-color: var(--primary-color);
+    background-color: rgb(50, 50, 50);
+}
+
+.settings-slider .unity-base-slider__tracker:focus,
+.settings-slider .unity-base-slider__drag-container:focus {
+    border-color: transparent;
+    outline: none;
+}
+
+.unity-base-field > .unity-base-field__input {
+    background-color: transparent;
+    flex-grow: 1;
+    color: rgb(255, 255, 255);
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    text-overflow: clip;
+}
+
+.unity-base-field:focus {
+    background-color: rgba(80, 80, 80, 0.9);
+    border-left-color: var(--primary-focus);
+    border-right-color: var(--primary-focus);
+    border-top-color: var(--primary-focus);
+    border-bottom-color: var(--primary-focus);
+}
+
+.unity-base-field:hover {
+    background-color: rgba(70, 70, 70, 0.85);
+}
+
+.unity-popup-field__popup {
+    background-color: rgb(40, 40, 40);
+    border: 2px solid var(--primary-color);
+    border-radius: 10px;
+    overflow: hidden;
+    margin-top: 4px;
+}
+
+.unity-popup-field__list {
+    background-color: transparent;
+}
+
+.unity-popup-field__list .unity-list-view__item {
+    background-color: rgb(40, 40, 40);
+    color: white;
+    font-size: 18px;
+    padding: 8px 12px;
+    border-bottom: 1px solid rgb(70, 70, 70);
+}
+
+.unity-popup-field__list .unity-list-view__item:hover {
+    background-color: var(--primary-color);
+    color: white;
+}
+
+.unity-popup-field__list .unity-list-view__item--selected {
+    background-color: var(--primary-hover);
+    color: white;
+}
+
+.unity-popup-field__popup .unity-scroll-view__vertical-scroller {
+    width: 8px;
+    background-color: rgba(50, 50, 50, 0.8);
+}
+
+.unity-popup-field__popup .unity-scroll-view__vertical-scroller .unity-scroller__slider {
+    background-color: var(--primary-color);
+    border-radius: 4px;
+}
+
+.pagination-bar {
+    flex-direction: row;
+    justify-content: space-around;
+    margin-bottom: 20px;
+    padding-bottom: 10px;
+    border-bottom-width: 2px;
+    border-bottom-color: var(--primary-color);
+}
+
+.pagination-button {
+    flex-grow: 1;
+    margin: 0 5px;
+    border-radius: 12px;
+    border-width: 2px;
+    border-color: var(--primary-color);
+    background-color: transparent;
+    color: var(--primary-color);
+    font-size: 20px;
+    -unity-text-align: middle-center;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+.pagination-button:hover {
+    background-color: var(--primary-transparent);
+    color: white;
+}
+
+.pagination-button--active {
+    background-color: var(--primary-color);
+    color: white;
+}
+
+.tab-content {
+    display: none;
+    height: 100%;
+}
+
+.tab-content.tab-active {
+    display: flex;
+    flex-direction: column;
+}
+
+.tab-placeholder {
+    font-size: 24px;
+    color: rgba(255, 255, 255, 0.5);
+    -unity-text-align: middle-center;
+    padding: 40px;
+}
+
+.tab-scroll {
+    flex-grow: 1;
+    background-color: transparent;
+    border-width: 0;
+    padding: 0;
+    margin: 0;
+}
+
+.tab-scroll > .unity-scroller--horizontal {
+    display: none;
+}
+
+.tab-scroll .unity-scroller--vertical {
+    width: auto;
+    background-color: rgba(0, 0, 0, 0.2);
+    border-radius: 3px;
+}
+
+.tab-scroll .unity-scroller__track {
+    background-color: var(--primary-color);
+    border-radius: 3px;
+}
+
+.tab-scroll > .unity-scroll-view__content-and-vertical-scroll-container > .unity-scroller--vertical {
+    width: 8px;
+    background-color: rgba(0, 0, 0, 0.3);
+    border-radius: 4px;
+    margin: 4px 2px;
+}
+
+.unity-scroller--vertical > .unity-scroller__low-button,
+.unity-scroller--vertical > .unity-scroller__high-button {
+    display: none;
+}
+
+.unity-scroller--vertical > .unity-scroller__slider {
+    background-color: transparent;
+    border-radius: 4px;
+    flex-grow: 1;
+    width: auto;
+    align-items: stretch;
+    margin-top: 0;
+    margin-bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+.unity-scroller--vertical .unity-base-slider__tracker {
+    background-color: rgba(255, 255, 255, 0.08);
+    border-radius: 4px;
+}
+
+.unity-scroller--vertical .unity-base-slider__dragger {
+    background-color: var(--primary-color);
+    border-radius: 4px;
+    min-height: 30px;
+    border: none;
+    transition: background-color 0.15s, scale 0.15s;
+}
+
+.unity-scroller--vertical .unity-base-slider__dragger-border {
+    background-color: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    border-radius: 4px;
+}
+
+.unity-scroller--vertical .unity-base-slider__dragger:hover {
+    background-color: var(--primary-dragger-hover);
+    scale: 1.05 1;
+}
+
+.unity-scroller--vertical .unity-base-slider__dragger:active {
+    background-color: var(--primary-dragger-active);
+    scale: 1 1;
+}
+</file>
+
+<file path="Packages/manifest.json">
+{
+  "dependencies": {
+    "com.codewriter.triinspector": "https://github.com/codewriter-packages/Tri-Inspector.git",
+    "com.unity.2d.animation": "16.0.1",
+    "com.unity.2d.aseprite": "6.0.0",
+    "com.unity.2d.psdimporter": "15.0.1",
+    "com.unity.2d.sprite": "1.0.0",
+    "com.unity.2d.spriteshape": "16.0.0",
+    "com.unity.2d.tilemap": "1.0.0",
+    "com.unity.2d.tilemap.extras": "9.0.1",
+    "com.unity.2d.tooling": "4.0.1",
+    "com.unity.cinemachine": "6.6.0",
+    "com.unity.collab-proxy": "2.13.6",
+    "com.unity.ide.rider": "3.0.38",
+    "com.unity.ide.visualstudio": "2.0.26",
+    "com.unity.inputsystem": "1.20.0",
+    "com.unity.learn.iet-framework": "6.0.7",
+    "com.unity.nuget.newtonsoft-json": "3.2.2",
+    "com.unity.render-pipelines.universal": "17.6.0",
+    "com.unity.test-framework": "1.8.0",
+    "com.unity.timeline": "6.6.0",
+    "com.unity.ugui": "2.6.0",
+    "com.unity.visualscripting": "1.9.12",
+    "com.unity.modules.accessibility": "1.0.0",
+    "com.unity.modules.adaptiveperformance": "1.0.0",
+    "com.unity.modules.ai": "1.0.0",
+    "com.unity.modules.androidjni": "1.0.0",
+    "com.unity.modules.animation": "1.0.0",
+    "com.unity.modules.assetbundle": "1.0.0",
+    "com.unity.modules.audio": "1.0.0",
+    "com.unity.modules.cloth": "1.0.0",
+    "com.unity.modules.director": "1.0.0",
+    "com.unity.modules.imageconversion": "1.0.0",
+    "com.unity.modules.imgui": "1.0.0",
+    "com.unity.modules.jsonserialize": "1.0.0",
+    "com.unity.modules.particlesystem": "1.0.0",
+    "com.unity.modules.physics": "1.0.0",
+    "com.unity.modules.physics2d": "1.0.0",
+    "com.unity.modules.physicscore2d": "1.0.0",
+    "com.unity.modules.screencapture": "1.0.0",
+    "com.unity.modules.terrain": "1.0.0",
+    "com.unity.modules.terrainphysics": "1.0.0",
+    "com.unity.modules.tetgen": "1.0.0",
+    "com.unity.modules.tilemap": "1.0.0",
+    "com.unity.modules.timelinefoundation": "1.0.0",
+    "com.unity.modules.ui": "1.0.0",
+    "com.unity.modules.uielements": "1.0.0",
+    "com.unity.modules.umbra": "1.0.0",
+    "com.unity.modules.unityanalytics": "1.0.0",
+    "com.unity.modules.unitywebrequest": "1.0.0",
+    "com.unity.modules.unitywebrequestassetbundle": "1.0.0",
+    "com.unity.modules.unitywebrequestaudio": "1.0.0",
+    "com.unity.modules.unitywebrequesttexture": "1.0.0",
+    "com.unity.modules.unitywebrequestwww": "1.0.0",
+    "com.unity.modules.vectorgraphics": "1.0.0",
+    "com.unity.modules.vehicles": "1.0.0",
+    "com.unity.modules.video": "1.0.0",
+    "com.unity.modules.wind": "1.0.0",
+    "com.unity.modules.xr": "1.0.0"
+  }
+}
+</file>
+
+<file path="Assets/Game/Scripts/UI/Default.uss">
+:root {
+    --primary-color: rgb(0, 211, 126);
+    --secondary-color: rgb(0, 134, 80);
+}
+
+.default-button {
+    border-top-left-radius: 15px;
+    border-top-right-radius: 15px;
+    border-bottom-left-radius: 15px;
+    border-bottom-right-radius: 15px;
+    border-left-color: rgb(255, 255, 255);
+    border-right-color: rgb(255, 255, 255);
+    border-top-color: rgb(255, 255, 255);
+    border-bottom-color: rgb(255, 255, 255);
+    background-color: var(--primary-color);
+    -unity-background-image-tint-color: rgb(255, 255, 255);
+    -unity-background-scale-mode: stretch-to-fill;
+    background-position-y: center;
+    background-position-x: center;
+    font-size: 24px;
+    -unity-text-outline-color: rgb(255, 255, 255);
+    -unity-text-outline-width: 5px;
+    text-shadow: 2px 2px 2px rgb(165, 83, 124);
+    -unity-text-align: middle-center;
+    color: rgb(255, 255, 255);
+    letter-spacing: 5px;
+    -unity-paragraph-spacing: 143px;
+    transition-duration: 100ms;
+    transition-delay: 0ms;
+    padding-bottom: 10px;
+    margin-bottom: 20px;
+    text-overflow: clip;
+    transition-timing-function: ease-out-bounce;
+}
+
+.default-button:hover {
+    scale: 1.1 1.1 1.1;
+    transition-duration: 100ms;
+    transition-delay: 0ms;
+    background-color: var(--secondary-color);
+    color: rgb(242, 242, 242);
+    -unity-text-outline-color: rgb(242, 242, 242);
+    border-left-color: rgb(242, 242, 242);
+    border-right-color: rgb(242, 242, 242);
+    border-top-color: rgb(242, 242, 242);
+    border-bottom-color: rgb(242, 242, 242);
+    transition-timing-function: ease-out-bounce;
+}
+
+.Logo {
+    color: rgb(255, 255, 255);
+    border-top-width: 40px;
+    border-right-width: 40px;
+    border-bottom-width: 40px;
+    border-left-width: 40px;
+    border-left-color: rgba(0, 0, 0, 0);
+    -unity-text-outline-width: 0;
+    -unity-text-outline-color: rgb(153, 153, 153);
+    -unity-font-style: bold;
+    font-size: 36px;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    justify-content: space-around;
+    align-self: center;
+    align-content: flex-start;
+    -unity-text-align: middle-center;
+    text-overflow: clip;
+    white-space: nowrap;
+    text-shadow: 5px 5px 0 rgb(255, 126, 190);
+}
+
+.reference-button {
+    scale: 1 1;
+    transform-origin: center;
+    align-self: flex-end;
+    background-color: rgba(255, 255, 255, 0);
+    width: auto;
+    height: auto;
+    aspect-ratio: 1;
+    max-height: none;
+    border-top-width: 0;
+    border-left-width: 0;
+    border-bottom-width: 0;
+    border-right-width: 0;
+    margin-top: 0;
+    margin-right: 0;
+    margin-bottom: 0;
+    margin-left: 0;
+    padding-top: 0;
+    padding-right: 0;
+    padding-bottom: 0;
+    padding-left: 0;
+    -unity-background-scale-mode: stretch-to-fill;
+    -unity-background-image-tint-color: rgb(255, 255, 255);
+}
+
+.reference-button:hover {
+    transition-duration: 100s;
+    transition-timing-function: ease-out-bounce;
+    background-color: rgb(255, 126, 190);
+}
+
+.pause-button:hover {
+    -unity-background-image-tint-color: rgb(255, 126, 190);
+    transition-timing-function: ease-out-bounce;
+    transition-duration: 100ms;
+}
+
+.chat-scroll {
+    position: absolute;
+    bottom: 40px;
+    left: 40px;
+    width: 400px;
+    height: 400px;
+    background-color: rgba(0, 0, 0, 0.3);
+    border-radius: 8px;
+}
+
+.chat-scroll .unity-scroll-view__content-container {
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: stretch;
+    padding: 8px;
+}
+
+.chat-scroll .unity-scroll-view__content-viewport {
+    justify-content: flex-end;
+    align-items: stretch;
+}
+
+.chat-scroll .unity-scroller--vertical {
+    width: 10px;
+    background-color: rgba(255, 255, 255, 0.2);
+}
+
+.chat-scroll .unity-scroller--vertical .unity-base-slider__tracker {
+    background-color: rgba(0, 0, 0, 0.3);
+}
+
+.chat-scroll .unity-scroller--vertical .unity-base-slider__dragger {
+    background-color: rgba(255, 255, 255, 0.7);
+    border-radius: 5px;
+}
+
+.chat-content > .chat-message {
+    background-color: rgba(255, 255, 255, 0.9);
+    color: black;
+    font-size: 14px;
+    padding: 6px 10px;
+    margin-bottom: 6px;
+    border-radius: 12px;
+    white-space: normal;
+    max-width: 100%;
+}
+
+.chat-content > .chat-message.me {
+    background-color: rgb(76, 175, 80);
+    color: white;
+    align-self: flex-end;
+}
+
+.Hand-button {
+    flex-grow: 1;
+    -unity-slice-left: 0;
+    -unity-slice-top: 0;
+    -unity-slice-right: 0;
+    -unity-slice-bottom: 0;
+    -unity-slice-scale: 1px;
+    background-position-x: center;
+    background-position-y: center;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-left-width: 1px;
+    border-right-width: 0;
+    border-left-color: rgba(0, 0, 0, 0.5);
+    border-right-color: rgba(0, 0, 0, 0.5);
+    border-top-color: rgba(0, 0, 0, 0.5);
+    border-bottom-color: rgba(0, 0, 0, 0.5);
+    background-color: rgba(0, 0, 0, 0);
+    margin-top: 0;
+    margin-left: 0;
+    margin-bottom: 0;
+    margin-right: 0;
+    border-top-left-radius: 25px;
+    border-top-right-radius: 0;
+    border-bottom-left-radius: 25px;
+    border-bottom-right-radius: 0;
+    -unity-background-image-tint-color: rgb(255, 255, 255);
+    background-size: contain;
+    -unity-background-scale-mode: scale-to-fit;
+    padding-top: 0;
+    padding-right: 0;
+    padding-bottom: 0;
+    padding-left: 0;
+}
+
+.Hand-button:hover {
+    background-color: rgba(0, 0, 0, 0.25);
+    -unity-background-image-tint-color: rgb(191, 191, 191);
+}
+
+.unity-base-dropdown__container-outer {
+    background-color: rgba(40, 40, 40, 0.95);
+    border-radius: 10px;
+    border-width: 2px;
+    border-color: rgb(255, 126, 190);
+    overflow: hidden;
+    margin-top: 4px;
+}
+
+.unity-base-dropdown__container-inner {
+    background-color: transparent;
+    padding: 4px 0;
+}
+
+.unity-base-dropdown__container-inner .unity-scroller--vertical {
+    width: 8px;
+    background-color: rgba(0, 0, 0, 0.3);
+}
+
+.unity-base-dropdown__container-inner .unity-scroller__track {
+    background-color: rgb(255, 126, 190);
+    border-radius: 4px;
+}
+
+.unity-base-dropdown__item {
+    padding: 8px 16px;
+    font-size: 18px;
+    color: white;
+    background-color: transparent;
+    transition: background-color 0.15s;
+}
+
+.unity-base-dropdown__item:hover {
+    background-color: rgba(255, 126, 190, 0.3);
+}
+
+.unity-base-dropdown__item--selected {
+    background-color: rgba(255, 126, 190, 0.6);
+    color: white;
+}
+
+.default-text-field {
+    border-top-left-radius: 15px;
+    border-top-right-radius: 15px;
+    border-bottom-left-radius: 15px;
+    border-bottom-right-radius: 15px;
+    border-left-color: rgb(255, 255, 255);
+    border-right-color: rgb(255, 255, 255);
+    border-top-color: rgb(255, 255, 255);
+    border-bottom-color: rgb(255, 255, 255);
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    background-color: var(--primary-color);
+    -unity-background-image-tint-color: rgb(255, 255, 255);
+    -unity-background-scale-mode: stretch-to-fill;
+    background-position-y: center;
+    background-position-x: center;
+    font-size: 24px;
+    -unity-text-outline-color: rgb(255, 255, 255);
+    -unity-text-outline-width: 5px;
+    text-shadow: 2px 2px 2px rgb(165, 83, 124);
+    -unity-text-align: middle-left;
+    color: rgb(255, 255, 255);
+    letter-spacing: 5px;
+    -unity-paragraph-spacing: 143px;
+    transition-duration: 100ms;
+    transition-delay: 0ms;
+    transition-timing-function: ease-out-bounce;
+    padding-left: 15px;
+    padding-right: 15px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    margin-bottom: 20px;
+    text-overflow: clip;
+    white-space: normal;
+    -unity-text-align: middle-left;
+    -unity-font-style: normal;
+}
+
+.default-text-field .unity-text-field__input {
+    color: rgb(255, 255, 255);
+    -unity-text-align: middle-center;
+    letter-spacing: 5px;
+    font-size: 24px;
+    -unity-text-outline-color: rgb(255, 255, 255);
+    -unity-text-outline-width: 5px;
+    text-shadow: 2px 2px 2px rgb(165, 83, 124);
+    background-color: rgba(0, 0, 0, 0);
+    border-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    margin-left: 0;
+    margin-right: 0;
+}
+
+.default-text-field .unity-text-field__input .unity-text-element--placeholder {
+    color: rgba(255, 255, 255, 0.6);
+    -unity-text-outline-width: 3px;
+}
+
+.default-text-field:focus {
+    border-left-color: rgb(255, 220, 235);
+    border-right-color: rgb(255, 220, 235);
+    border-top-color: rgb(255, 220, 235);
+    border-bottom-color: rgb(255, 220, 235);
+}
+
+.default-text-field:hover {
+    background-color: rgb(255, 145, 200);
+}
+
+.default-text-field:disabled {
+    background-color: rgb(180, 100, 140);
+    opacity: 0.6;
+}
+</file>
+
+<file path="Assets/Game/Scripts/UI/Menu.uxml">
+<ui:UXML xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" noNamespaceSchemaLocation="../../../UIElementsSchema/UIElements.xsd" editor-extension-mode="False">
+    <ui:Template name="PlayMenu" src="project://database/Assets/Game/Scripts/UI/PlayMenu/PlayMenu.uxml?fileID=9197481963319205126&amp;guid=ea53e3448b9ba3f4a912cb26df16ed97&amp;type=3#PlayMenu"/>
+    <ui:Template name="SettingsPanel" src="project://database/Assets/Game/Scripts/UI/Settings/SettingsPanel.uxml?fileID=9197481963319205126&amp;guid=3c2af211945bc2847aa9e5a642d6cf8f&amp;type=3#SettingsPanel"/>
+    <Style src="project://database/Assets/Game/Scripts/UI/Default.uss?fileID=7433441132597879392&amp;guid=d7547f06d15fd2040b0f7e59abff3d72&amp;type=3#Default"/>
+    <ui:VisualElement name="List" picking-mode="Position" style="flex-grow: 1; flex-direction: column; justify-content: center; align-items: stretch; width: 15%; flex-wrap: nowrap; right: 59px; bottom: 0; top: 0; left: 0; position: relative; align-self: flex-end; align-content: stretch; margin-right: 60px; margin-top: 30px; margin-bottom: 30px; margin-left: 30px; padding-right: 0; transition-property: all; transition-duration: 0s; transition-timing-function: ease; transition-delay: 0s;">
+        <ui:Label text="Mind&#10;Maze" enable-rich-text="false" emoji-fallback-support="false" class="Logo" style="opacity: 1; flex-direction: column; flex-wrap: nowrap; text-shadow: 5px 5px 0 rgb(0, 135, 81);"/>
+        <LocalizedButton text="Play" name="Play" key="play_button" class="default-button">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="GUID:d697420ce0149ab4aadbc783c6165e97" entry="Id(107405692928)"/>
+            </Bindings>
+        </LocalizedButton>
+        <LocalizedButton text="Settings" name="Settings" key="settings_button" class="default-button">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="GUID:d697420ce0149ab4aadbc783c6165e97" entry="Id(164297232384)"/>
+            </Bindings>
+        </LocalizedButton>
+        <LocalizedButton text="Quit" name="Quit" key="quit_button" class="default-button">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="GUID:d697420ce0149ab4aadbc783c6165e97" entry="Id(247650635776)"/>
+            </Bindings>
+        </LocalizedButton>
+    </ui:VisualElement>
+    <ui:Instance template="PlayMenu" enabled="true" name="PlayMenu" picking-mode="Ignore" style="width: 100%; height: 100%; position: absolute;"/>
+    <ui:Instance template="SettingsPanel" name="SettingsPanel" enabled="true" picking-mode="Position" style="position: absolute; top: auto; width: 100%; height: 100%; align-self: flex-end;"/>
+</ui:UXML>
+</file>
+
+<file path="Assets/Game/Scripts/Playable/Body.cs">
+using Mirror;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using Unity.Mathematics;
+/// <summary>
+/// Тело, То чем управляет Player.
+/// </summary>
+public class Body : NetworkBehaviour
+{
+    [SerializeField] private Rigidbody2D rig;
+    [SerializeField] private float speed;
+    [SerializeField] private SpriteRenderer renderer;
+    [SerializeField] private Animator animator;
+    [SerializeField] private UI_PlayerName m_playerName;
+    [SyncVar] public uint playerNetId;
+    private InputAction move;
+    private InputActionAsset asset => InputSystem.actions;
+    public void SetPlayerName(string v) => m_playerName.SetName(v);
+    #region linearVelocity
+    [SerializeField] private float smoothing = 0.15f;
+    private Vector2 lastPosition;
+    private Vector2 estimatedVelocity;
+    public Vector2 linearVelocity
+    {
+        get
+        {
+            if (isOwned) return rig.linearVelocity;
+            return estimatedVelocity;
+        }
+    }
+    private void UpdateLV()
+    {
+        Vector2 current = transform.position;
+        Vector2 delta = current - lastPosition;
+        Vector2 instantVelocity = delta / Time.deltaTime;
+        estimatedVelocity = Vector2.Lerp(instantVelocity, estimatedVelocity, smoothing);
+        lastPosition = current;
+    }
+    #endregion
+
+    public override void OnStartAuthority()
+    {
+        rig.bodyType = RigidbodyType2D.Dynamic;
+        move = asset.FindAction("Move");
+    }
+
+    public Player GetPlayer()
+    {
+        if (NetworkClient.spawned.TryGetValue(playerNetId, out NetworkIdentity identity))
+        {
+            return identity.GetComponent<Player>();
+        }
+        return null; // Объект ещё не заспавнен на этом клиенте или невидим
+    }
+
+    public override void OnStartClient()
+    {
+        SetPlayerName(GetPlayer().Name);
+    }
+
+    private void Update()
+    {
+        if (isOwned)
+            UpdateOwned();
+        else
+            UpdateOther();
+
+        if (math.abs(linearVelocity.x) > 0)
+        {
+            animator.SetBool("IsWalk", true);
+            renderer.flipX = linearVelocity.x > 0 ? false : true;
+        }
+        else
+        {
+            animator.SetBool("IsWalk", false);
+        }
+    }
+    /// <summary>
+    /// Обновление только для владельца тела
+    /// </summary>
+    private void UpdateOwned()
+    {
+        rig.linearVelocity = new Vector2(move.ReadValue<Vector2>().x * speed, rig.linearVelocity.y);
+    }
+    /// <summary>
+    /// Обновление для всех кто не владелец
+    /// </summary>
+    private void UpdateOther()
+    {
+        UpdateLV();
+    }
+}
+</file>
+
+<file path="Assets/Game/Scripts/Playable/Player.cs">
+using Mirror;
+using System;
+using System.Collections;
+using System.Security.Principal;
+using UnityEngine;
+
+public class Player : NetworkBehaviour
+{
+    [SerializeField] private GameObject prefab;
+    public static Player current { get; private set; }
+
+    [SerializeField] private Body body;
+    public static event Action<Player> OnStartLocalPlayerEvent;
+
+    public override void OnStartLocalPlayer()
+    {
+        current = this;
+        CreateBody();
+        SetName(Setup.profile.PlayerName);
+        OnStartLocalPlayerEvent?.Invoke(this);
+
+        var ui = FindAnyObjectByType<ChatUI>();
+        if (ui != null)
+        {
+            ui.OnLocalSubmit += SendChat;          // UI → сеть
+            OnChatMessage += ui.ReceiveMessage;  // сеть → UI
+        }
+    }
+
+    #region Chat
+    public static event Action<string, string> OnChatMessage;
+
+    /// <summary>Клиентская точка входа: вызывается из ChatUI.</summary>
+    public void SendChat(string message)
+    {
+        if (!isOwned) return;    // Command разрешён только владельцу
+        CmdSendChat(message);
+    }
+
+    [Command]
+    private void CmdSendChat(string message)
+    {
+        // Валидация на сервере — нельзя доверять клиенту
+        if (string.IsNullOrWhiteSpace(message)) return;
+
+        string sender = string.IsNullOrEmpty(_name) ? "Unknown" : _name;
+
+        RpcReceiveChat(sender, message);
+    }
+
+    [ClientRpc]
+    private void RpcReceiveChat(string sender, string message)
+    {
+        OnChatMessage?.Invoke(sender, message);
+    }
+
+    #endregion
+
+    #region Name
+    [SyncVar(hook = nameof(OnNameChanged))]
+    private string _name;
+    public string Name => _name;
+
+    private void OnNameChanged(string oldValue, string newValue)
+    {
+        if (body != null)
+            body.SetPlayerName(newValue);
+        else
+            StartCoroutine(IEOnNameChanged(newValue));
+    }
+
+    private IEnumerator IEOnNameChanged(string v)
+    {
+        while (body == null)
+            yield return null;
+        body.SetPlayerName(v);
+    }
+
+    [Command]
+    public void SetName(string newName)
+    {
+        _name = newName;
+    }
+    #endregion
+
+    #region CreateBody
+    public static event Action<Body> OnCreateLocalBody;
+    [Command]
+    public void CreateBody()
+    {
+        if (body != null) return;
+
+        GameObject go = Instantiate(prefab);
+        NetworkServer.Spawn(go, connectionToClient); // виден только владельцу
+
+        body = go.GetComponent<Body>();
+        body.playerNetId = netId;
+        TargetSetBody(body.netId); // уходит ТОЛЬКО владельцу
+    }
+
+    [TargetRpc]
+    private void TargetSetBody(uint netId)
+    {
+        if (NetworkClient.spawned.TryGetValue(netId, out NetworkIdentity identity))
+        {
+            body = identity.GetComponent<Body>();
+            OnCreateLocalBody?.Invoke(body);
+        }
+        else
+        {
+            StartCoroutine(WaitForBody(netId));
+        }
+    }
+
+    private System.Collections.IEnumerator WaitForBody(uint netId)
+    {
+        NetworkIdentity identity;
+        while (!NetworkClient.spawned.TryGetValue(netId, out identity))
+            yield return null;
+
+        body = identity.GetComponent<Body>();
+        OnCreateLocalBody?.Invoke(body);
+    }
+    #endregion
+}
+</file>
+
+</files>

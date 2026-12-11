@@ -1,0 +1,199 @@
+This file is a merged representation of a subset of the codebase, containing files not matching ignore patterns, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of a subset of the repository's contents that is considered the most important context.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching these patterns are excluded: **/*.meta
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+Locale/
+  English (en).asset
+  Russian (ru).asset
+  S Shared Data.asset
+  S_en.asset
+  S_ru.asset
+  S.asset
+  Settings.asset
+Prefabs/
+  Body.prefab
+  NetworkManager.prefab
+  Player.prefab
+Scenes/
+  Bootstrap.unity
+  Menu.unity
+  Room.unity
+Scripts/
+  G/
+    Camera/
+      GCamera.cs
+    World/
+      ParallaxLayer.cs
+    Setup.cs
+  Network/
+    NetGame.cs
+  Playable/
+    Body.cs
+    Player.cs
+    UI_PlayerName.cs
+  UI/
+    Chat/
+      Chat.uss
+      Chat.uxml
+      ChatUI.cs
+    Lobby/
+      LobbyHUD.cs
+      LobbyHUD.uss
+      LobbyHUD.uxml
+    PlayMenu/
+      PlayMenu.uxml
+      RoomButton.uxml
+      UIPlayMenu.cs
+    Settings/
+      SettingsPanel.uxml
+      SettingsProfile.cs
+      SettingsStyle.uss
+      UISettings.cs
+    Additional.uss
+    Default.uss
+    LocalizedButton.cs
+    Menu.uxml
+    Pause.uxml
+    Player.uxml
+    UIMenu.cs
+    UIPause.cs
+Sprites/
+  Background/
+    GrassLand_Background_1.png
+    GrassLand_Background_2.png
+    GrassLand_Background_3.png
+    GrassLand_Background_4.png
+    GrassLand_Background_5.png
+    GrassLand_Background_Guide.png
+    GrassLand_Cloud_1.png
+    GrassLand_Cloud_2.png
+    GrassLand_Cloud_3.png
+  Player/
+    Idle.anim
+    Player.controller
+    Player.png
+    Walk.anim
+  Props/
+    Animated/
+      GrassLand_Butterfly.png
+      GrassLand_WaterBubbles.png
+      GrassLand_WaterBubblesGone.png
+      GrassLand_WaterSurfaceAnim.png
+    GrassLand_Bush.png
+    GrassLand_ChoppedTree.png
+    GrassLand_Details.png
+    GrassLand_Entry_1.png
+    GrassLand_Entry_2.png
+    GrassLand_Entry_3.png
+    GrassLand_Flower_1.png
+    GrassLand_Flower_2.png
+    GrassLand_Flower_3.png
+    GrassLand_GrassUp.png
+    GrassLand_LoneTrunk.png
+    GrassLand_Stone_1.png
+    GrassLand_Stone_2.png
+    GrassLand_Stone_3.png
+    GrassLand_TallGrass_1.png
+    GrassLand_TallGrass_2.png
+    GrassLand_Tree.png
+    GrassLand_Trunk_Center1.png
+    GrassLand_Trunk_Center2.png
+    GrassLand_Trunk_Left.png
+    GrassLand_Trunk_Right.png
+  SVG/
+    itch.svg
+    pause.svg
+  Terrain/
+    Meta/
+      Grassland_Terrain_47Tiles_0.asset
+      Grassland_Terrain_47Tiles_1.asset
+      Grassland_Terrain_47Tiles_10.asset
+      Grassland_Terrain_47Tiles_11.asset
+      Grassland_Terrain_47Tiles_12.asset
+      Grassland_Terrain_47Tiles_13.asset
+      Grassland_Terrain_47Tiles_14.asset
+      Grassland_Terrain_47Tiles_15.asset
+      Grassland_Terrain_47Tiles_16.asset
+      Grassland_Terrain_47Tiles_17.asset
+      Grassland_Terrain_47Tiles_18.asset
+      Grassland_Terrain_47Tiles_19.asset
+      Grassland_Terrain_47Tiles_2.asset
+      Grassland_Terrain_47Tiles_20.asset
+      Grassland_Terrain_47Tiles_21.asset
+      Grassland_Terrain_47Tiles_22.asset
+      Grassland_Terrain_47Tiles_23.asset
+      Grassland_Terrain_47Tiles_24.asset
+      Grassland_Terrain_47Tiles_25.asset
+      Grassland_Terrain_47Tiles_26.asset
+      Grassland_Terrain_47Tiles_27.asset
+      Grassland_Terrain_47Tiles_28.asset
+      Grassland_Terrain_47Tiles_29.asset
+      Grassland_Terrain_47Tiles_3.asset
+      Grassland_Terrain_47Tiles_30.asset
+      Grassland_Terrain_47Tiles_31.asset
+      Grassland_Terrain_47Tiles_32.asset
+      Grassland_Terrain_47Tiles_33.asset
+      Grassland_Terrain_47Tiles_34.asset
+      Grassland_Terrain_47Tiles_35.asset
+      Grassland_Terrain_47Tiles_36.asset
+      Grassland_Terrain_47Tiles_37.asset
+      Grassland_Terrain_47Tiles_38.asset
+      Grassland_Terrain_47Tiles_39.asset
+      Grassland_Terrain_47Tiles_4.asset
+      Grassland_Terrain_47Tiles_40.asset
+      Grassland_Terrain_47Tiles_41.asset
+      Grassland_Terrain_47Tiles_42.asset
+      Grassland_Terrain_47Tiles_43.asset
+      Grassland_Terrain_47Tiles_44.asset
+      Grassland_Terrain_47Tiles_45.asset
+      Grassland_Terrain_47Tiles_46.asset
+      Grassland_Terrain_47Tiles_5.asset
+      Grassland_Terrain_47Tiles_6.asset
+      Grassland_Terrain_47Tiles_7.asset
+      Grassland_Terrain_47Tiles_8.asset
+      Grassland_Terrain_47Tiles_9.asset
+      Rule.asset
+      Tilemap.prefab
+    Grassland_Terrain_47Tiles.png
+    Grassland_Terrain_BgdTiles.png
+    Grassland_Terrain_ExtraTiles.png
+</directory_structure>
