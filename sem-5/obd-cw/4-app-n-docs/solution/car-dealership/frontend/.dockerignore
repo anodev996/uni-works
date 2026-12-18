@@ -1,0 +1,15 @@
+node_modules
+dist
+build
+.git
+.gitignore
+.env
+.env.*
+*.log
+.vscode
+.idea
+docs
+README.md
+.oxlintrc.json
+Dockerfile
+.dockerignore
