@@ -44,6 +44,8 @@ The content is organized as follows:
 alembic/
   versions/
     5fa1b879c149_initial_migration.py
+    8c4e1a9d2b30_add_positions_table.py
+    d1f4b7e2a901_link_users_to_positions.py
   env.py
   README
   script.py.mako
@@ -53,11 +55,13 @@ app/
     bookings.py
     cars.py
     deps.py
+    dictionaries.py
     sales.py
     service.py
   core/
     config.py
     database.py
+    localization.py
     security.py
   models/
     models.py
@@ -305,6 +309,126 @@ def downgrade() -> None:
     # ### end Alembic commands ###
 </file>
 
+<file path="alembic/versions/8c4e1a9d2b30_add_positions_table.py">
+"""Add positions table
+
+Revision ID: 8c4e1a9d2b30
+Revises: 5fa1b879c149
+Create Date: 2026-12-18 23:20:00.000000
+
+"""
+
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+
+revision: str = "8c4e1a9d2b30"
+down_revision: Union[str, Sequence[str], None] = "5fa1b879c149"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    op.create_table(
+        "positions",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("name", sa.String(length=100), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("name"),
+    )
+    op.create_index(op.f("ix_positions_id"), "positions", ["id"], unique=False)
+
+    op.execute("""
+        INSERT INTO positions (name)
+        SELECT DISTINCT TRIM(position_title)
+        FROM users
+        WHERE position_title IS NOT NULL AND TRIM(position_title) <> ''
+        ON CONFLICT (name) DO NOTHING
+        """)
+    op.execute("""
+        INSERT INTO positions (name)
+        VALUES
+            ('Менеджер продаж'),
+            ('Старший менеджер продаж'),
+            ('Мастер-приёмщик сервиса')
+        ON CONFLICT (name) DO NOTHING
+        """)
+
+
+def downgrade() -> None:
+    op.drop_index(op.f("ix_positions_id"), table_name="positions")
+    op.drop_table("positions")
+</file>
+
+<file path="alembic/versions/d1f4b7e2a901_link_users_to_positions.py">
+"""Link users to positions
+
+Revision ID: d1f4b7e2a901
+Revises: 8c4e1a9d2b30
+Create Date: 2026-12-19 02:30:00.000000
+
+"""
+
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+
+revision: str = "d1f4b7e2a901"
+down_revision: Union[str, Sequence[str], None] = "8c4e1a9d2b30"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    op.execute("""
+        INSERT INTO positions (name)
+        SELECT DISTINCT TRIM(position_title)
+        FROM users
+        WHERE position_title IS NOT NULL AND TRIM(position_title) <> ''
+        ON CONFLICT (name) DO NOTHING
+        """)
+
+    op.add_column("users", sa.Column("position_id", sa.Integer(), nullable=True))
+    op.create_index(
+        op.f("ix_users_position_id"), "users", ["position_id"], unique=False
+    )
+    op.create_foreign_key(
+        "fk_users_position_id_positions",
+        "users",
+        "positions",
+        ["position_id"],
+        ["id"],
+        ondelete="SET NULL",
+    )
+
+    op.execute("""
+        UPDATE users u
+        SET position_id = p.id
+        FROM positions p
+        WHERE u.position_title IS NOT NULL
+          AND LOWER(TRIM(u.position_title)) = LOWER(p.name)
+        """)
+
+    op.drop_column("users", "position_title")
+
+
+def downgrade() -> None:
+    op.add_column(
+        "users", sa.Column("position_title", sa.String(length=100), nullable=True)
+    )
+    op.execute("""
+        UPDATE users u
+        SET position_title = p.name
+        FROM positions p
+        WHERE u.position_id = p.id
+        """)
+    op.drop_constraint("fk_users_position_id_positions", "users", type_="foreignkey")
+    op.drop_index(op.f("ix_users_position_id"), table_name="users")
+    op.drop_column("users", "position_id")
+</file>
+
 <file path="alembic/env.py">
 import asyncio
 from logging.config import fileConfig
@@ -402,24 +526,39 @@ def downgrade() -> None:
 </file>
 
 <file path="app/api/auth.py">
+from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+from app.api.deps import get_current_manager, get_current_user
 from app.core.database import get_db
-from app.core.security import verify_password, get_password_hash, create_access_token
-from app.models.models import User
-from app.schemas.schemas import UserCreate, UserOut, Token
-from app.api.deps import get_current_user
+from app.core.security import create_access_token, get_password_hash, verify_password
+from app.models.models import User, UserRole, Position
+from app.schemas.schemas import ClientOptionOut, Token, UserCreate, UserOut
 
-router = APIRouter(prefix="/auth", tags=["Auth"])
+router = APIRouter(prefix="/auth", tags=["Авторизация"])
 
 
 @router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 async def register(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(User).where(User.email == user_in.email))
     if result.scalar_one_or_none():
-        raise HTTPException(status_code=400, detail="Email already registered")
+        raise HTTPException(
+            status_code=400, detail="Пользователь с таким email уже зарегистрирован"
+        )
+
+    position_id = None
+    if user_in.role == UserRole.MANAGER and user_in.position_id is not None:
+        pos_res = await db.execute(
+            select(Position).where(Position.id == user_in.position_id)
+        )
+        if not pos_res.scalar_one_or_none():
+            raise HTTPException(
+                status_code=404, detail="Выбранная должность не найдена"
+            )
+        position_id = user_in.position_id
 
     db_user = User(
         email=user_in.email,
@@ -429,12 +568,15 @@ async def register(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
         last_name=user_in.last_name,
         patronymic=user_in.patronymic,
         role=user_in.role,
-        position_title=user_in.position_title,
+        position_id=position_id,
     )
     db.add(db_user)
     await db.commit()
-    await db.refresh(db_user)
-    return db_user
+
+    loaded = await db.execute(
+        select(User).options(selectinload(User.position)).where(User.id == db_user.id)
+    )
+    return loaded.scalar_one()
 
 
 @router.post("/login", response_model=Token)
@@ -444,7 +586,7 @@ async def login(
     result = await db.execute(select(User).where(User.email == form_data.username))
     user = result.scalar_one_or_none()
     if not user or not verify_password(form_data.password, user.password_hash):
-        raise HTTPException(status_code=400, detail="Incorrect email or password")
+        raise HTTPException(status_code=400, detail="Неверный email или пароль")
 
     access_token = create_access_token(
         data={"sub": str(user.id), "role": user.role.value}
@@ -455,20 +597,56 @@ async def login(
 @router.get("/me", response_model=UserOut)
 async def get_me(current_user: User = Depends(get_current_user)):
     return current_user
+
+
+@router.get("/clients", response_model=List[ClientOptionOut])
+async def list_clients(
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    stmt = (
+        select(User)
+        .where(User.role == UserRole.CLIENT)
+        .order_by(
+            func.lower(User.last_name),
+            func.lower(User.first_name),
+            User.id,
+        )
+    )
+    result = await db.execute(stmt)
+    return result.scalars().all()
 </file>
 
 <file path="app/api/bookings.py">
-from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
 from typing import List
-from app.core.database import get_db
-from app.models.models import TestDriveBooking, BookingPayment, Car, User
-from app.schemas.schemas import TestDriveCreate, TestDriveOut, PaymentCreate, PaymentOut
+from urllib.parse import quote
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from app.api.deps import get_current_user
+from app.core.database import get_db
+from app.models.models import BookingPayment, Car, TestDriveBooking, User
+from app.schemas.schemas import PaymentCreate, PaymentOut, TestDriveCreate, TestDriveOut
 from app.services.pdf_service import generate_receipt_pdf
 
-router = APIRouter(prefix="/bookings", tags=["Bookings & Payments"])
+router = APIRouter(prefix="/bookings", tags=["Бронирование и платежи"])
+
+
+def _test_drive_options():
+    return (
+        selectinload(TestDriveBooking.car).selectinload(Car.model_ref),
+        selectinload(TestDriveBooking.car).selectinload(Car.color),
+        selectinload(TestDriveBooking.client).selectinload(User.position),
+    )
+
+
+def _payment_options():
+    return (
+        selectinload(BookingPayment.car).selectinload(Car.model_ref),
+        selectinload(BookingPayment.car).selectinload(Car.color),
+        selectinload(BookingPayment.client).selectinload(User.position),
+    )
 
 
 @router.post(
@@ -479,6 +657,10 @@ async def create_test_drive(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    car_res = await db.execute(select(Car).where(Car.id == booking_in.car_id))
+    if not car_res.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Автомобиль не найден")
+
     stmt = select(TestDriveBooking).where(
         TestDriveBooking.car_id == booking_in.car_id,
         TestDriveBooking.booking_date == booking_in.booking_date,
@@ -488,7 +670,8 @@ async def create_test_drive(
     existing = await db.execute(stmt)
     if existing.scalar_one_or_none():
         raise HTTPException(
-            status_code=400, detail="Time slot for this car is already booked"
+            status_code=400,
+            detail="Выбранное время для этого автомобиля уже забронировано",
         )
 
     booking = TestDriveBooking(
@@ -501,17 +684,30 @@ async def create_test_drive(
     )
     db.add(booking)
     await db.commit()
-    await db.refresh(booking)
-    return booking
+
+    loaded = await db.execute(
+        select(TestDriveBooking)
+        .options(*_test_drive_options())
+        .where(TestDriveBooking.id == booking.id)
+    )
+    return loaded.scalar_one()
 
 
 @router.get("/test-drive/my", response_model=List[TestDriveOut])
 async def get_my_test_drives(
     db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)
 ):
-    result = await db.execute(
-        select(TestDriveBooking).where(TestDriveBooking.client_id == current_user.id)
+    stmt = (
+        select(TestDriveBooking)
+        .options(*_test_drive_options())
+        .where(TestDriveBooking.client_id == current_user.id)
+        .order_by(
+            TestDriveBooking.booking_date.desc(),
+            TestDriveBooking.booking_time.desc(),
+            TestDriveBooking.id.desc(),
+        )
     )
+    result = await db.execute(stmt)
     return result.scalars().all()
 
 
@@ -524,7 +720,7 @@ async def process_booking_payment(
     car_res = await db.execute(select(Car).where(Car.id == payment_in.car_id))
     car = car_res.scalar_one_or_none()
     if not car:
-        raise HTTPException(status_code=404, detail="Car not found")
+        raise HTTPException(status_code=404, detail="Автомобиль не найден")
 
     payment = BookingPayment(
         car_id=payment_in.car_id,
@@ -534,8 +730,27 @@ async def process_booking_payment(
     )
     db.add(payment)
     await db.commit()
-    await db.refresh(payment)
-    return payment
+
+    loaded = await db.execute(
+        select(BookingPayment)
+        .options(*_payment_options())
+        .where(BookingPayment.id == payment.id)
+    )
+    return loaded.scalar_one()
+
+
+@router.get("/payment/my", response_model=List[PaymentOut])
+async def get_my_payments(
+    db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)
+):
+    stmt = (
+        select(BookingPayment)
+        .options(*_payment_options())
+        .where(BookingPayment.client_id == current_user.id)
+        .order_by(BookingPayment.payment_timestamp.desc(), BookingPayment.id.desc())
+    )
+    result = await db.execute(stmt)
+    return result.scalars().all()
 
 
 @router.get("/payment/{payment_id}/pdf")
@@ -544,36 +759,45 @@ async def download_payment_receipt(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    stmt = select(BookingPayment).where(
-        BookingPayment.id == payment_id, BookingPayment.client_id == current_user.id
+    stmt = (
+        select(BookingPayment)
+        .options(*_payment_options())
+        .where(
+            BookingPayment.id == payment_id,
+            BookingPayment.client_id == current_user.id,
+        )
     )
     res = await db.execute(stmt)
     payment = res.scalar_one_or_none()
     if not payment:
-        raise HTTPException(status_code=404, detail="Payment receipt not found")
+        raise HTTPException(status_code=404, detail="Чек об оплате не найден")
 
     pdf_bytes = generate_receipt_pdf(payment)
+    ru_filename = quote(f"чек-бронирования-{payment.id}.pdf")
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f"attachment; filename=receipt_{payment.id}.pdf"
+            "Content-Disposition": (
+                f"attachment; filename=receipt_{payment.id}.pdf; "
+                f"filename*=UTF-8''{ru_filename}"
+            )
         },
     )
 </file>
 
 <file path="app/api/cars.py">
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+from app.api.deps import get_current_manager
 from app.core.database import get_db
 from app.models.models import Car, User
-from app.schemas.schemas import CarOut, CarCreate
-from app.api.deps import get_current_manager
+from app.schemas.schemas import CarCreate, CarOut
 
-router = APIRouter(prefix="/cars", tags=["Cars"])
+router = APIRouter(prefix="/cars", tags=["Автомобили"])
 
 
 @router.get("", response_model=List[CarOut])
@@ -628,7 +852,7 @@ async def get_car(car_id: int, db: AsyncSession = Depends(get_db)):
     result = await db.execute(stmt)
     car = result.scalar_one_or_none()
     if not car:
-        raise HTTPException(status_code=404, detail="Car not found")
+        raise HTTPException(status_code=404, detail="Автомобиль не найден")
     return car
 
 
@@ -669,7 +893,7 @@ async def update_car(
     result = await db.execute(select(Car).where(Car.id == car_id))
     car = result.scalar_one_or_none()
     if not car:
-        raise HTTPException(status_code=404, detail="Car not found")
+        raise HTTPException(status_code=404, detail="Автомобиль не найден")
     for key, value in car_in.model_dump().items():
         setattr(car, key, value)
     await db.commit()
@@ -691,11 +915,12 @@ async def update_car(
 </file>
 
 <file path="app/api/deps.py">
+import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-import jwt
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.models import User, UserRole
@@ -708,7 +933,7 @@ async def get_current_user(
 ) -> User:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
+        detail="Не удалось подтвердить учетные данные",
         headers={"WWW-Authenticate": "Bearer"},
     )
     try:
@@ -721,7 +946,9 @@ async def get_current_user(
     except jwt.PyJWTError:
         raise credentials_exception
 
-    result = await db.execute(select(User).where(User.id == int(user_id)))
+    result = await db.execute(
+        select(User).options(selectinload(User.position)).where(User.id == int(user_id))
+    )
     user = result.scalar_one_or_none()
     if user is None:
         raise credentials_exception
@@ -732,23 +959,574 @@ async def get_current_manager(current_user: User = Depends(get_current_user)) ->
     if current_user.role != UserRole.MANAGER:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Operation allowed only for managers",
+            detail="Операция доступна только менеджерам",
         )
     return current_user
 </file>
 
-<file path="app/api/sales.py">
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+<file path="app/api/dictionaries.py">
+from typing import List, Type
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-from typing import List
+from app.api.deps import get_current_manager
 from app.core.database import get_db
-from app.models.models import SalesContract, Car, CarStatus, User
+from app.models.models import (
+    BodyType,
+    CarModel,
+    Color,
+    Country,
+    DriveType,
+    Position,
+    ServiceType,
+    TransmissionType,
+    User,
+    CarStatus,
+)
+from app.schemas.schemas import (
+    CarLookupItem,
+    CarModelCreate,
+    CarModelOut,
+    ColorCreate,
+    ColorOut,
+    LookupItemCreate,
+    ServiceTypeCreate,
+    ServiceTypeOut,
+)
+
+router = APIRouter(prefix="/dictionaries", tags=["Справочники"])
+
+
+async def _list_named(db: AsyncSession, model: Type):
+    stmt = select(model).order_by(func.lower(model.name), model.id)
+    result = await db.execute(stmt)
+    return result.scalars().all()
+
+
+async def _ensure_unique_name(
+    db: AsyncSession,
+    model: Type,
+    name: str,
+    duplicate_detail: str,
+    exclude_id: int | None = None,
+) -> None:
+    stmt = select(model).where(func.lower(func.trim(model.name)) == func.lower(name))
+    if exclude_id is not None:
+        stmt = stmt.where(model.id != exclude_id)
+    existing = await db.execute(stmt)
+    if existing.scalar_one_or_none():
+        raise HTTPException(status_code=409, detail=duplicate_detail)
+
+
+async def _create_named(
+    db: AsyncSession, model: Type, name: str, duplicate_detail: str
+):
+    await _ensure_unique_name(db, model, name, duplicate_detail)
+    item = model(name=name)
+    db.add(item)
+    await db.commit()
+    await db.refresh(item)
+    return item
+
+
+async def _update_named(
+    db: AsyncSession,
+    model: Type,
+    item_id: int,
+    name: str,
+    not_found_detail: str,
+    duplicate_detail: str,
+):
+    result = await db.execute(select(model).where(model.id == item_id))
+    item = result.scalar_one_or_none()
+    if not item:
+        raise HTTPException(status_code=404, detail=not_found_detail)
+
+    await _ensure_unique_name(db, model, name, duplicate_detail, exclude_id=item_id)
+    item.name = name
+    await db.commit()
+    await db.refresh(item)
+    return item
+
+
+# --- Марки и модели ---
+
+
+@router.get(
+    "/models", response_model=List[CarModelOut], summary="Список марок и моделей"
+)
+async def list_car_models(db: AsyncSession = Depends(get_db)):
+    stmt = select(CarModel).order_by(
+        func.lower(CarModel.brand), func.lower(CarModel.model), CarModel.id
+    )
+    result = await db.execute(stmt)
+    return result.scalars().all()
+
+
+@router.post(
+    "/models",
+    response_model=CarModelOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Добавить марку и модель",
+)
+async def create_car_model(
+    payload: CarModelCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    dup_stmt = select(CarModel).where(
+        func.lower(func.trim(CarModel.brand)) == func.lower(payload.brand),
+        func.lower(func.trim(CarModel.model)) == func.lower(payload.model),
+    )
+    if (await db.execute(dup_stmt)).scalar_one_or_none():
+        raise HTTPException(
+            status_code=409, detail="Такая пара марка и модель уже существует"
+        )
+
+    item = CarModel(brand=payload.brand, model=payload.model)
+    db.add(item)
+    await db.commit()
+    await db.refresh(item)
+    return item
+
+
+@router.put(
+    "/models/{item_id}",
+    response_model=CarModelOut,
+    summary="Редактировать марку и модель",
+)
+async def update_car_model(
+    item_id: int,
+    payload: CarModelCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    result = await db.execute(select(CarModel).where(CarModel.id == item_id))
+    item = result.scalar_one_or_none()
+    if not item:
+        raise HTTPException(status_code=404, detail="Марка и модель не найдены")
+
+    dup_stmt = select(CarModel).where(
+        CarModel.id != item_id,
+        func.lower(func.trim(CarModel.brand)) == func.lower(payload.brand),
+        func.lower(func.trim(CarModel.model)) == func.lower(payload.model),
+    )
+    if (await db.execute(dup_stmt)).scalar_one_or_none():
+        raise HTTPException(
+            status_code=409, detail="Такая пара марка и модель уже существует"
+        )
+
+    item.brand = payload.brand
+    item.model = payload.model
+    await db.commit()
+    await db.refresh(item)
+    return item
+
+
+# --- Страны производства ---
+
+
+@router.get(
+    "/countries",
+    response_model=List[CarLookupItem],
+    summary="Список стран производства",
+)
+async def list_countries(db: AsyncSession = Depends(get_db)):
+    return await _list_named(db, Country)
+
+
+@router.post(
+    "/countries",
+    response_model=CarLookupItem,
+    status_code=status.HTTP_201_CREATED,
+    summary="Добавить страну производства",
+)
+async def create_country(
+    payload: LookupItemCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    return await _create_named(
+        db, Country, payload.name, "Страна с таким наименованием уже существует"
+    )
+
+
+@router.put(
+    "/countries/{item_id}",
+    response_model=CarLookupItem,
+    summary="Редактировать страну производства",
+)
+async def update_country(
+    item_id: int,
+    payload: LookupItemCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    return await _update_named(
+        db,
+        Country,
+        item_id,
+        payload.name,
+        "Страна производства не найдена",
+        "Страна с таким наименованием уже существует",
+    )
+
+
+# --- Типы кузовов ---
+
+
+@router.get(
+    "/body-types", response_model=List[CarLookupItem], summary="Список типов кузовов"
+)
+async def list_body_types(db: AsyncSession = Depends(get_db)):
+    return await _list_named(db, BodyType)
+
+
+@router.post(
+    "/body-types",
+    response_model=CarLookupItem,
+    status_code=status.HTTP_201_CREATED,
+    summary="Добавить тип кузова",
+)
+async def create_body_type(
+    payload: LookupItemCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    return await _create_named(
+        db, BodyType, payload.name, "Тип кузова с таким наименованием уже существует"
+    )
+
+
+@router.put(
+    "/body-types/{item_id}",
+    response_model=CarLookupItem,
+    summary="Редактировать тип кузова",
+)
+async def update_body_type(
+    item_id: int,
+    payload: LookupItemCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    return await _update_named(
+        db,
+        BodyType,
+        item_id,
+        payload.name,
+        "Тип кузова не найден",
+        "Тип кузова с таким наименованием уже существует",
+    )
+
+
+# --- Типы привода ---
+
+
+@router.get(
+    "/drive-types", response_model=List[CarLookupItem], summary="Список типов привода"
+)
+async def list_drive_types(db: AsyncSession = Depends(get_db)):
+    return await _list_named(db, DriveType)
+
+
+@router.post(
+    "/drive-types",
+    response_model=CarLookupItem,
+    status_code=status.HTTP_201_CREATED,
+    summary="Добавить тип привода",
+)
+async def create_drive_type(
+    payload: LookupItemCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    return await _create_named(
+        db, DriveType, payload.name, "Тип привода с таким наименованием уже существует"
+    )
+
+
+@router.put(
+    "/drive-types/{item_id}",
+    response_model=CarLookupItem,
+    summary="Редактировать тип привода",
+)
+async def update_drive_type(
+    item_id: int,
+    payload: LookupItemCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    return await _update_named(
+        db,
+        DriveType,
+        item_id,
+        payload.name,
+        "Тип привода не найден",
+        "Тип привода с таким наименованием уже существует",
+    )
+
+
+# --- Типы КПП ---
+
+
+@router.get(
+    "/transmission-types",
+    response_model=List[CarLookupItem],
+    summary="Список типов КПП",
+)
+async def list_transmission_types(db: AsyncSession = Depends(get_db)):
+    return await _list_named(db, TransmissionType)
+
+
+@router.post(
+    "/transmission-types",
+    response_model=CarLookupItem,
+    status_code=status.HTTP_201_CREATED,
+    summary="Добавить тип КПП",
+)
+async def create_transmission_type(
+    payload: LookupItemCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    return await _create_named(
+        db,
+        TransmissionType,
+        payload.name,
+        "Тип КПП с таким наименованием уже существует",
+    )
+
+
+@router.put(
+    "/transmission-types/{item_id}",
+    response_model=CarLookupItem,
+    summary="Редактировать тип КПП",
+)
+async def update_transmission_type(
+    item_id: int,
+    payload: LookupItemCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    return await _update_named(
+        db,
+        TransmissionType,
+        item_id,
+        payload.name,
+        "Тип КПП не найден",
+        "Тип КПП с таким наименованием уже существует",
+    )
+
+
+# --- Цвета ---
+
+
+@router.get("/colors", response_model=List[ColorOut], summary="Список цветов")
+async def list_colors(db: AsyncSession = Depends(get_db)):
+    return await _list_named(db, Color)
+
+
+@router.post(
+    "/colors",
+    response_model=ColorOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Добавить цвет",
+)
+async def create_color(
+    payload: ColorCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    await _ensure_unique_name(
+        db, Color, payload.name, "Цвет с таким наименованием уже существует"
+    )
+    item = Color(name=payload.name, hex_code=payload.hex_code)
+    db.add(item)
+    await db.commit()
+    await db.refresh(item)
+    return item
+
+
+@router.put(
+    "/colors/{item_id}",
+    response_model=ColorOut,
+    summary="Редактировать цвет",
+)
+async def update_color(
+    item_id: int,
+    payload: ColorCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    result = await db.execute(select(Color).where(Color.id == item_id))
+    item = result.scalar_one_or_none()
+    if not item:
+        raise HTTPException(status_code=404, detail="Цвет не найден")
+
+    await _ensure_unique_name(
+        db,
+        Color,
+        payload.name,
+        "Цвет с таким наименованием уже существует",
+        exclude_id=item_id,
+    )
+    item.name = payload.name
+    item.hex_code = payload.hex_code
+    await db.commit()
+    await db.refresh(item)
+    return item
+
+
+# --- Должности ---
+
+
+@router.get(
+    "/positions", response_model=List[CarLookupItem], summary="Список должностей"
+)
+async def list_positions(db: AsyncSession = Depends(get_db)):
+    return await _list_named(db, Position)
+
+
+@router.post(
+    "/positions",
+    response_model=CarLookupItem,
+    status_code=status.HTTP_201_CREATED,
+    summary="Добавить должность",
+)
+async def create_position(
+    payload: LookupItemCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    return await _create_named(
+        db, Position, payload.name, "Должность с таким наименованием уже существует"
+    )
+
+
+@router.put(
+    "/positions/{item_id}",
+    response_model=CarLookupItem,
+    summary="Редактировать должность",
+)
+async def update_position(
+    item_id: int,
+    payload: LookupItemCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    return await _update_named(
+        db,
+        Position,
+        item_id,
+        payload.name,
+        "Должность не найдена",
+        "Должность с таким наименованием уже существует",
+    )
+
+
+# --- Типы услуг ---
+
+
+@router.get(
+    "/service-types", response_model=List[ServiceTypeOut], summary="Список типов услуг"
+)
+async def list_service_types(db: AsyncSession = Depends(get_db)):
+    return await _list_named(db, ServiceType)
+
+
+@router.post(
+    "/service-types",
+    response_model=ServiceTypeOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Добавить тип услуги",
+)
+async def create_service_type(
+    payload: ServiceTypeCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    await _ensure_unique_name(
+        db,
+        ServiceType,
+        payload.name,
+        "Услуга с таким наименованием уже существует",
+    )
+    item = ServiceType(name=payload.name, base_price=payload.base_price)
+    db.add(item)
+    await db.commit()
+    await db.refresh(item)
+    return item
+
+
+@router.put(
+    "/service-types/{item_id}",
+    response_model=ServiceTypeOut,
+    summary="Редактировать тип услуги",
+)
+async def update_service_type(
+    item_id: int,
+    payload: ServiceTypeCreate,
+    db: AsyncSession = Depends(get_db),
+    manager: User = Depends(get_current_manager),
+):
+    result = await db.execute(select(ServiceType).where(ServiceType.id == item_id))
+    item = result.scalar_one_or_none()
+    if not item:
+        raise HTTPException(status_code=404, detail="Тип услуги не найден")
+
+    await _ensure_unique_name(
+        db,
+        ServiceType,
+        payload.name,
+        "Услуга с таким наименованием уже существует",
+        exclude_id=item_id,
+    )
+    item.name = payload.name
+    item.base_price = payload.base_price
+    await db.commit()
+    await db.refresh(item)
+    return item
+
+
+# --- Статусы автомобилей (только чтение) ---
+
+
+@router.get(
+    "/car-statuses",
+    response_model=List[CarLookupItem],
+    summary="Список статусов автомобилей",
+)
+async def list_car_statuses(db: AsyncSession = Depends(get_db)):
+    return await _list_named(db, CarStatus)
+</file>
+
+<file path="app/api/sales.py">
+from typing import List
+from urllib.parse import quote
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+from app.api.deps import get_current_manager, get_current_user
+from app.core.database import get_db
+from app.models.models import Car, CarStatus, SalesContract, User, UserRole
 from app.schemas.schemas import ContractCreate, ContractOut
-from app.api.deps import get_current_user, get_current_manager
 from app.services.pdf_service import generate_contract_pdf
 
-router = APIRouter(prefix="/sales", tags=["Sales Contracts"])
+router = APIRouter(prefix="/sales", tags=["Договоры продажи"])
+
+
+def _contract_options():
+    return (
+        selectinload(SalesContract.car).selectinload(Car.model_ref),
+        selectinload(SalesContract.car).selectinload(Car.body_type),
+        selectinload(SalesContract.car).selectinload(Car.drive_type),
+        selectinload(SalesContract.car).selectinload(Car.transmission_type),
+        selectinload(SalesContract.car).selectinload(Car.color),
+        selectinload(SalesContract.car).selectinload(Car.country),
+        selectinload(SalesContract.client).selectinload(User.position),
+        selectinload(SalesContract.manager).selectinload(User.position),
+    )
 
 
 @router.post("", response_model=ContractOut, status_code=status.HTTP_201_CREATED)
@@ -760,7 +1538,20 @@ async def create_sales_contract(
     car_res = await db.execute(select(Car).where(Car.id == contract_in.car_id))
     car = car_res.scalar_one_or_none()
     if not car:
-        raise HTTPException(status_code=404, detail="Car not found")
+        raise HTTPException(status_code=404, detail="Автомобиль не найден")
+
+    client_res = await db.execute(select(User).where(User.id == contract_in.client_id))
+    if not client_res.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Клиент не найден")
+
+    existing_contract = await db.execute(
+        select(SalesContract).where(SalesContract.car_id == contract_in.car_id)
+    )
+    if existing_contract.scalar_one_or_none():
+        raise HTTPException(
+            status_code=409,
+            detail="Договор купли-продажи для этого автомобиля уже оформлен",
+        )
 
     sold_status = await db.execute(select(CarStatus).where(CarStatus.name == "Продан"))
     status_obj = sold_status.scalar_one_or_none()
@@ -776,15 +1567,25 @@ async def create_sales_contract(
     )
     db.add(contract)
     await db.commit()
-    await db.refresh(contract)
-    return contract
+
+    loaded = await db.execute(
+        select(SalesContract)
+        .options(*_contract_options())
+        .where(SalesContract.id == contract.id)
+    )
+    return loaded.scalar_one()
 
 
 @router.get("/my", response_model=List[ContractOut])
 async def get_my_contracts(
     db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)
 ):
-    stmt = select(SalesContract).where(SalesContract.client_id == current_user.id)
+    stmt = (
+        select(SalesContract)
+        .options(*_contract_options())
+        .where(SalesContract.client_id == current_user.id)
+        .order_by(SalesContract.contract_timestamp.desc(), SalesContract.id.desc())
+    )
     result = await db.execute(stmt)
     return result.scalars().all()
 
@@ -795,35 +1596,54 @@ async def download_contract_pdf(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    stmt = select(SalesContract).where(SalesContract.id == contract_id)
+    stmt = (
+        select(SalesContract)
+        .options(*_contract_options())
+        .where(SalesContract.id == contract_id)
+    )
     res = await db.execute(stmt)
     contract = res.scalar_one_or_none()
     if not contract:
-        raise HTTPException(status_code=404, detail="Contract not found")
-    if current_user.role != "MANAGER" and contract.client_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
+        raise HTTPException(status_code=404, detail="Договор не найден")
+    if current_user.role != UserRole.MANAGER and contract.client_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Доступ запрещен")
 
     pdf_bytes = generate_contract_pdf(contract)
+    ru_filename = quote(f"договор-купли-продажи-{contract.id}.pdf")
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f"attachment; filename=contract_{contract.id}.pdf"
+            "Content-Disposition": (
+                f"attachment; filename=contract_{contract.id}.pdf; "
+                f"filename*=UTF-8''{ru_filename}"
+            )
         },
     )
 </file>
 
 <file path="app/api/service.py">
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
 from typing import List
-from app.core.database import get_db
-from app.models.models import ServiceOrder, ServiceOrderDetail, User
-from app.schemas.schemas import ServiceOrderCreate, ServiceOrderOut
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from app.api.deps import get_current_manager, get_current_user
+from app.core.database import get_db
+from app.models.models import ServiceOrder, ServiceOrderDetail, ServiceType, User
+from app.schemas.schemas import ServiceOrderCreate, ServiceOrderOut
 
-router = APIRouter(prefix="/service", tags=["Service Maintenance"])
+router = APIRouter(prefix="/service", tags=["Сервисное обслуживание"])
+
+
+def _order_options():
+    return (
+        selectinload(ServiceOrder.client).selectinload(User.position),
+        selectinload(ServiceOrder.manager).selectinload(User.position),
+        selectinload(ServiceOrder.details).selectinload(
+            ServiceOrderDetail.service_type
+        ),
+    )
 
 
 @router.post("", response_model=ServiceOrderOut, status_code=status.HTTP_201_CREATED)
@@ -832,6 +1652,25 @@ async def create_service_order(
     db: AsyncSession = Depends(get_db),
     manager: User = Depends(get_current_manager),
 ):
+    client_res = await db.execute(select(User).where(User.id == order_in.client_id))
+    if not client_res.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Клиент не найден")
+
+    if not order_in.details:
+        raise HTTPException(
+            status_code=400, detail="Добавьте хотя бы одну услугу в заказ-наряд"
+        )
+
+    service_ids = {item.service_type_id for item in order_in.details}
+    found_services = await db.execute(
+        select(ServiceType.id).where(ServiceType.id.in_(service_ids))
+    )
+    if len(set(found_services.scalars().all())) != len(service_ids):
+        raise HTTPException(
+            status_code=404,
+            detail="Один или несколько выбранных типов услуг не найдены",
+        )
+
     order = ServiceOrder(
         client_id=order_in.client_id,
         manager_id=manager.id,
@@ -853,15 +1692,25 @@ async def create_service_order(
         db.add(detail)
 
     await db.commit()
-    await db.refresh(order)
-    return order
+
+    loaded = await db.execute(
+        select(ServiceOrder)
+        .options(*_order_options())
+        .where(ServiceOrder.id == order.id)
+    )
+    return loaded.scalar_one()
 
 
 @router.get("/my", response_model=List[ServiceOrderOut])
 async def get_my_service_orders(
     db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)
 ):
-    stmt = select(ServiceOrder).where(ServiceOrder.client_id == current_user.id)
+    stmt = (
+        select(ServiceOrder)
+        .options(*_order_options())
+        .where(ServiceOrder.client_id == current_user.id)
+        .order_by(ServiceOrder.entry_date.desc(), ServiceOrder.id.desc())
+    )
     result = await db.execute(stmt)
     return result.scalars().all()
 </file>
@@ -904,6 +1753,88 @@ class Base(DeclarativeBase):
 async def get_db():
     async with AsyncSessionLocal() as session:
         yield session
+</file>
+
+<file path="app/core/localization.py">
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+PAYMENT_STATUS_LABELS: dict[str, str] = {
+    "PAID": "Оплачено",
+    "PENDING": "Ожидает оплаты",
+    "CANCELLED": "Отменено",
+    "REFUNDED": "Возврат средств",
+    "FAILED": "Ошибка оплаты",
+}
+
+PAYMENT_TYPE_LABELS: dict[str, str] = {
+    "BANK_TRANSFER": "Безналичный расчет",
+    "CASH": "Наличный расчет",
+    "CREDIT": "Автокредит",
+    "AUTO_CREDIT": "Автокредит",
+    "CARD": "Банковская карта",
+}
+
+TEST_DRIVE_STATUS_LABELS: dict[str, str] = {
+    "PENDING": "Ожидает подтверждения",
+    "CONFIRMED": "Подтвержден",
+    "CANCELLED": "Отменен",
+    "COMPLETED": "Завершен",
+}
+
+SERVICE_ORDER_STATUS_LABELS: dict[str, str] = {
+    "PENDING": "Ожидает",
+    "IN_PROGRESS": "В работе",
+    "READY": "Готов к выдаче",
+    "COMPLETED": "Завершен",
+    "CANCELLED": "Отменен",
+}
+
+
+def _translate_code(value: str | None, mapping: dict[str, str], default: str) -> str:
+    if not value:
+        return default
+    cleaned = value.strip()
+    return mapping.get(cleaned.upper(), cleaned)
+
+
+def translate_payment_status(status: str | None) -> str:
+    return _translate_code(status, PAYMENT_STATUS_LABELS, "Не указан")
+
+
+def translate_payment_type(payment_type: str | None) -> str:
+    return _translate_code(payment_type, PAYMENT_TYPE_LABELS, "Не указан")
+
+
+def format_rub(amount: Any) -> str:
+    try:
+        dec = Decimal(str(amount))
+    except (InvalidOperation, ValueError, TypeError):
+        return f"{amount} руб."
+    return f"{dec:,.2f}".replace(",", " ").replace(".", ",") + " руб."
+
+
+def format_user_fio(user: Any) -> str:
+    if not user:
+        return "Не указан"
+    parts = [
+        getattr(user, "last_name", None),
+        getattr(user, "first_name", None),
+        getattr(user, "patronymic", None),
+    ]
+    fio = " ".join(part.strip() for part in parts if part and str(part).strip())
+    return fio or "Не указан"
+
+
+def format_car_name(car: Any) -> str:
+    if not car:
+        return "Не указан"
+    model_ref = getattr(car, "model_ref", None)
+    brand = getattr(model_ref, "brand", "") if model_ref else ""
+    model = getattr(model_ref, "model", "") if model_ref else ""
+    year = getattr(car, "year", "")
+    title = " ".join(part for part in (brand, model) if part).strip() or "Автомобиль"
+    return f"{title}, {year} г.в." if year else title
 </file>
 
 <file path="app/core/security.py">
@@ -971,8 +1902,10 @@ class User(Base):
     role: Mapped[UserRole] = mapped_column(
         SQLEnum(UserRole), default=UserRole.CLIENT, nullable=False
     )
-    position_title: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-
+    position_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("positions.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    position: Mapped[Optional["Position"]] = relationship(back_populates="users")
     test_drives: Mapped[List["TestDriveBooking"]] = relationship(
         back_populates="client"
     )
@@ -1041,6 +1974,15 @@ class CarStatus(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     cars: Mapped[List["Car"]] = relationship(back_populates="status")
+
+
+class Position(Base):
+    __tablename__ = "positions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+
+    users: Mapped[List["User"]] = relationship(back_populates="position")
 
 
 class Car(Base):
@@ -1186,10 +2128,27 @@ class ServiceOrderDetail(Base):
 </file>
 
 <file path="app/schemas/schemas.py">
-from pydantic import BaseModel, EmailStr
-from typing import Optional, List
-from datetime import date, time, datetime
+import re
+from datetime import date, datetime, time
+from decimal import Decimal
+from typing import List, Optional
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from app.models.models import UserRole
+
+
+class PositionShortOut(BaseModel):
+    name: str
+
+    class Config:
+        from_attributes = True
+
+
+class PositionOut(BaseModel):
+    id: int
+    name: str
+
+    class Config:
+        from_attributes = True
 
 
 class UserCreate(BaseModel):
@@ -1200,18 +2159,42 @@ class UserCreate(BaseModel):
     last_name: str
     patronymic: Optional[str] = None
     role: UserRole = UserRole.CLIENT
-    position_title: Optional[str] = None
+    position_id: Optional[int] = None
 
 
 class UserOut(BaseModel):
     id: int
-    email: EmailStr
+    email: str  # str вместо EmailStr, чтобы пропускать .local из БД
     phone: str
     first_name: str
     last_name: str
     patronymic: Optional[str] = None
     role: UserRole
-    position_title: Optional[str] = None
+    position: Optional[PositionOut] = None
+
+    class Config:
+        from_attributes = True
+
+
+class UserShortOut(BaseModel):
+    last_name: str
+    first_name: str
+    patronymic: Optional[str] = None
+    phone: str
+    email: str  # str вместо EmailStr
+    position: Optional[PositionShortOut] = None
+
+    class Config:
+        from_attributes = True
+
+
+class ClientOptionOut(BaseModel):
+    id: int
+    last_name: str
+    first_name: str
+    patronymic: Optional[str] = None
+    phone: str
+    email: str  # str вместо EmailStr
 
     class Config:
         from_attributes = True
@@ -1230,10 +2213,81 @@ class CarLookupItem(BaseModel):
         from_attributes = True
 
 
+class LookupItemCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def strip_name(cls, value):
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+
 class CarModelOut(BaseModel):
     id: int
     brand: str
     model: str
+
+    class Config:
+        from_attributes = True
+
+
+class CarModelCreate(BaseModel):
+    brand: str = Field(..., min_length=1, max_length=100)
+    model: str = Field(..., min_length=1, max_length=100)
+
+    @field_validator("brand", "model", mode="before")
+    @classmethod
+    def strip_text(cls, value):
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+
+class ColorOut(BaseModel):
+    id: int
+    name: str
+    hex_code: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class ColorCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    hex_code: Optional[str] = Field(default=None, max_length=7)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def strip_name(cls, value):
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator("hex_code", mode="before")
+    @classmethod
+    def normalize_hex_code(cls, value):
+        if value is None:
+            return None
+        if isinstance(value, str):
+            cleaned = value.strip().upper()
+            if not cleaned:
+                return None
+            if not re.fullmatch(r"#[0-9A-F]{6}", cleaned):
+                raise ValueError(
+                    "некорректный HEX-код цвета (ожидается формат #RRGGBB, например #1E3A8A)"
+                )
+            return cleaned
+        return value
+
+
+class CarShortOut(BaseModel):
+    id: int
+    vin: str
+    year: int
+    model_ref: CarModelOut
+    color: Optional[ColorOut] = None
 
     class Config:
         from_attributes = True
@@ -1250,7 +2304,7 @@ class CarOut(BaseModel):
     body_type: CarLookupItem
     drive_type: CarLookupItem
     transmission_type: CarLookupItem
-    color: CarLookupItem
+    color: ColorOut
     country: CarLookupItem
     status: CarLookupItem
 
@@ -1288,6 +2342,8 @@ class TestDriveOut(BaseModel):
     booking_time: time
     comment: Optional[str]
     status: str
+    car: Optional[CarShortOut] = None
+    client: Optional[UserShortOut] = None
 
     class Config:
         from_attributes = True
@@ -1305,6 +2361,8 @@ class PaymentOut(BaseModel):
     amount: float
     payment_timestamp: datetime
     status: str
+    car: Optional[CarShortOut] = None
+    client: Optional[UserShortOut] = None
 
     class Config:
         from_attributes = True
@@ -1325,6 +2383,39 @@ class ContractOut(BaseModel):
     contract_timestamp: datetime
     total_amount: float
     payment_type: str
+    car: Optional[CarShortOut] = None
+    client: Optional[UserShortOut] = None
+    manager: Optional[UserShortOut] = None
+
+    class Config:
+        from_attributes = True
+
+
+class ServiceTypeOut(BaseModel):
+    id: int
+    name: str
+    base_price: float
+
+    class Config:
+        from_attributes = True
+
+
+class ServiceTypeCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=150)
+    base_price: Decimal = Field(
+        ..., ge=Decimal("0"), le=Decimal("99999999.99"), decimal_places=2
+    )
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def strip_name(cls, value):
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+
+class ServiceTypeShortOut(BaseModel):
+    name: str
 
     class Config:
         from_attributes = True
@@ -1334,6 +2425,15 @@ class ServiceOrderDetailCreate(BaseModel):
     service_type_id: int
     quantity: int = 1
     price: float
+
+
+class ServiceOrderDetailOut(BaseModel):
+    service_type: Optional[ServiceTypeShortOut] = None
+    quantity: int
+    price: float
+
+    class Config:
+        from_attributes = True
 
 
 class ServiceOrderCreate(BaseModel):
@@ -1352,34 +2452,262 @@ class ServiceOrderOut(BaseModel):
     entry_date: date
     planned_issue_date: Optional[date]
     status: str
+    client: Optional[UserShortOut] = None
+    manager: Optional[UserShortOut] = None
+    details: List[ServiceOrderDetailOut] = Field(default_factory=list)
 
     class Config:
         from_attributes = True
 </file>
 
 <file path="app/services/pdf_service.py">
+import os
 from io import BytesIO
-from reportlab.lib.pagesizes import letter
+from pathlib import Path
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
-from app.models.models import SalesContract, BookingPayment
+from app.core.localization import (
+    format_car_name,
+    format_rub,
+    format_user_fio,
+    translate_payment_status,
+    translate_payment_type,
+)
+from app.models.models import BookingPayment, SalesContract
+
+FONT_REGULAR_NAME = "AppCyrillic"
+FONT_BOLD_NAME = "AppCyrillic-Bold"
+_fonts_registered = False
+
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+PROJECT_FONTS_DIR = BASE_DIR / "app" / "assets" / "fonts"
+
+
+def _font_candidates() -> list[tuple[Path, Path | None]]:
+    windir = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+    return [
+        (
+            PROJECT_FONTS_DIR / "DejaVuSans.ttf",
+            PROJECT_FONTS_DIR / "DejaVuSans-Bold.ttf",
+        ),
+        (
+            PROJECT_FONTS_DIR / "NotoSans-Regular.ttf",
+            PROJECT_FONTS_DIR / "NotoSans-Bold.ttf",
+        ),
+        (windir / "arial.ttf", windir / "arialbd.ttf"),
+        (windir / "segoeui.ttf", windir / "segoeuib.ttf"),
+        (windir / "calibri.ttf", windir / "calibrib.ttf"),
+        (
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        ),
+        (
+            Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
+            Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+        ),
+        (
+            Path("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"),
+            Path("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"),
+        ),
+        (
+            Path("/System/Library/Fonts/Supplemental/Arial.ttf"),
+            Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
+        ),
+        (
+            Path("/Library/Fonts/Arial.ttf"),
+            Path("/Library/Fonts/Arial Bold.ttf"),
+        ),
+    ]
+
+
+def _ensure_cyrillic_fonts() -> None:
+    global _fonts_registered
+    if _fonts_registered:
+        return
+
+    for regular_path, bold_path in _font_candidates():
+        if regular_path.is_file():
+            pdfmetrics.registerFont(TTFont(FONT_REGULAR_NAME, str(regular_path)))
+            if bold_path and bold_path.is_file():
+                pdfmetrics.registerFont(TTFont(FONT_BOLD_NAME, str(bold_path)))
+            else:
+                pdfmetrics.registerFont(TTFont(FONT_BOLD_NAME, str(regular_path)))
+            _fonts_registered = True
+            return
+
+    raise RuntimeError(
+        "Не найден TTF-шрифт с поддержкой кириллицы для формирования PDF. "
+        "Поместите DejaVuSans.ttf (и DejaVuSans-Bold.ttf) в папку app/assets/fonts/."
+    )
+
+
+def _format_datetime(dt) -> str:
+    if not dt:
+        return "—"
+    return dt.strftime("%d.%m.%Y %H:%M")
+
+
+def _draw_wrapped(
+    p: canvas.Canvas,
+    text: str,
+    x: float,
+    y: float,
+    max_width: float,
+    font_name: str,
+    font_size: int,
+    leading: float = 19,
+    bottom_margin: float = 60,
+    page_height: float = A4[1],
+) -> float:
+    words = text.split(" ")
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        candidate = word if not current else f"{current} {word}"
+        if stringWidth(candidate, font_name, font_size) <= max_width or not current:
+            current = candidate
+        else:
+            lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+
+    for line in lines:
+        if y < bottom_margin:
+            p.showPage()
+            y = page_height - 70
+        p.setFont(font_name, font_size)
+        p.drawString(x, y, line)
+        y -= leading
+    return y
+
+
+def _format_contacts(user) -> str:
+    if not user:
+        return "Не указаны"
+    parts = [getattr(user, "phone", None), getattr(user, "email", None)]
+    cleaned = [p.strip() for p in parts if p and str(p).strip()]
+    return ", ".join(cleaned) or "Не указаны"
 
 
 def generate_contract_pdf(contract: SalesContract) -> bytes:
+    _ensure_cyrillic_fonts()
     buffer = BytesIO()
-    p = canvas.Canvas(buffer, pagesize=letter)
-    p.setFont("Helvetica-Bold", 16)
-    p.drawString(100, 750, f"Sales Contract #{contract.id}")
-    p.setFont("Helvetica", 12)
-    p.drawString(
-        100, 720, f"Date: {contract.contract_timestamp.strftime('%Y-%m-%d %H:%M')}"
+    width, height = A4
+    p = canvas.Canvas(buffer, pagesize=A4)
+    p.setTitle(f"Договор купли-продажи №{contract.id}")
+
+    x = 56
+    max_width = width - x * 2
+    y = height - 68
+
+    p.setFont(FONT_BOLD_NAME, 16)
+    p.drawString(x, y, f"Договор купли-продажи №{contract.id}")
+    y -= 14
+    p.setStrokeColorRGB(0.75, 0.78, 0.84)
+    p.line(x, y, width - x, y)
+    y -= 28
+
+    y = _draw_wrapped(
+        p,
+        f"Дата оформления: {_format_datetime(contract.contract_timestamp)}",
+        x,
+        y,
+        max_width,
+        FONT_REGULAR_NAME,
+        11,
+        leading=22,
     )
-    p.drawString(100, 690, f"Car ID: {contract.car_id}")
-    p.drawString(100, 660, f"Client ID: {contract.client_id}")
-    p.drawString(100, 630, f"Manager ID: {contract.manager_id}")
-    p.drawString(100, 600, f"Payment Method: {contract.payment_type}")
-    p.drawString(100, 570, f"Total Amount: ${contract.total_amount:.2f}")
-    p.drawString(100, 500, "Signatures:")
-    p.drawString(100, 460, "Seller: _________________    Buyer: _________________")
+
+    car = contract.car
+    client = contract.client
+    manager = contract.manager
+
+    p.setFont(FONT_BOLD_NAME, 12)
+    p.drawString(x, y - 4, "Сведения об автомобиле")
+    y -= 24
+
+    if car:
+        mileage_str = f"{int(car.mileage):,}".replace(",", " ")
+        car_lines = [
+            f"Автомобиль: {format_car_name(car)}",
+            f"VIN-номер: {car.vin}",
+            f"Тип кузова: {car.body_type.name if car.body_type else 'Не указан'}",
+            f"Привод: {car.drive_type.name if car.drive_type else 'Не указан'}",
+            f"Коробка передач: {car.transmission_type.name if car.transmission_type else 'Не указана'}",
+            f"Цвет: {car.color.name if car.color else 'Не указан'}",
+            f"Страна производства: {car.country.name if car.country else 'Не указана'}",
+            f"Пробег: {mileage_str} км",
+        ]
+    else:
+        car_lines = ["Автомобиль: Не указан"]
+
+    for line in car_lines:
+        y = _draw_wrapped(p, line, x, y, max_width, FONT_REGULAR_NAME, 11, leading=19)
+
+    y -= 10
+    p.setFont(FONT_BOLD_NAME, 12)
+    p.drawString(x, y, "Стороны договора")
+    y -= 20
+
+    manager_label = format_user_fio(manager)
+    position_name = manager.position.name if manager and manager.position else None
+    if position_name:
+        manager_label = f"{manager_label} ({position_name})"
+
+    party_lines = [
+        f"Покупатель: {format_user_fio(client)}",
+        f"Контакты покупателя: {_format_contacts(client)}",
+        f"Менеджер (продавец): {manager_label}",
+    ]
+    for line in party_lines:
+        y = _draw_wrapped(p, line, x, y, max_width, FONT_REGULAR_NAME, 11, leading=19)
+
+    y -= 10
+    p.setFont(FONT_BOLD_NAME, 12)
+    p.drawString(x, y, "Условия оплаты")
+    y -= 20
+
+    y = _draw_wrapped(
+        p,
+        f"Способ оплаты: {translate_payment_type(contract.payment_type)}",
+        x,
+        y,
+        max_width,
+        FONT_REGULAR_NAME,
+        11,
+        leading=20,
+    )
+    y = _draw_wrapped(
+        p,
+        f"Итоговая сумма: {format_rub(contract.total_amount)}",
+        x,
+        y,
+        max_width,
+        FONT_BOLD_NAME,
+        12,
+        leading=24,
+    )
+
+    y -= 36
+    if y < 90:
+        p.showPage()
+        y = height - 80
+
+    p.setFont(FONT_BOLD_NAME, 12)
+    p.drawString(x, y, "Подписи сторон:")
+    y -= 36
+
+    p.setFont(FONT_REGULAR_NAME, 11)
+    p.drawString(
+        x,
+        y,
+        "Продавец: _____________________     Покупатель: _____________________",
+    )
+
     p.showPage()
     p.save()
     buffer.seek(0)
@@ -1387,18 +2715,58 @@ def generate_contract_pdf(contract: SalesContract) -> bytes:
 
 
 def generate_receipt_pdf(payment: BookingPayment) -> bytes:
+    _ensure_cyrillic_fonts()
     buffer = BytesIO()
-    p = canvas.Canvas(buffer, pagesize=letter)
-    p.setFont("Helvetica-Bold", 16)
-    p.drawString(100, 750, f"Booking Payment Receipt #{payment.id}")
-    p.setFont("Helvetica", 12)
-    p.drawString(
-        100, 720, f"Date: {payment.payment_timestamp.strftime('%Y-%m-%d %H:%M')}"
+    width, height = A4
+    p = canvas.Canvas(buffer, pagesize=A4)
+    p.setTitle(f"Чек оплаты бронирования №{payment.id}")
+
+    x = 56
+    max_width = width - x * 2
+    y = height - 68
+
+    p.setFont(FONT_BOLD_NAME, 16)
+    p.drawString(x, y, f"Чек оплаты бронирования №{payment.id}")
+    y -= 14
+    p.setStrokeColorRGB(0.75, 0.78, 0.84)
+    p.line(x, y, width - x, y)
+    y -= 30
+
+    car = payment.car
+    client = payment.client
+
+    lines = [
+        f"Дата и время оплаты: {_format_datetime(payment.payment_timestamp)}",
+        f"Автомобиль: {format_car_name(car)}",
+    ]
+    if car:
+        lines.append(f"VIN-номер: {car.vin}")
+        if car.color:
+            lines.append(f"Цвет: {car.color.name}")
+
+    lines.extend(
+        [
+            f"Клиент: {format_user_fio(client)}",
+            f"Контакты клиента: {_format_contacts(client)}",
+            f"Статус оплаты: {translate_payment_status(payment.status)}",
+        ]
     )
-    p.drawString(100, 690, f"Car ID: {payment.car_id}")
-    p.drawString(100, 660, f"Client ID: {payment.client_id}")
-    p.drawString(100, 630, f"Amount Paid: ${payment.amount:.2f}")
-    p.drawString(100, 600, f"Status: {payment.status}")
+
+    for line in lines:
+        y = _draw_wrapped(p, line, x, y, max_width, FONT_REGULAR_NAME, 12, leading=23)
+
+    y -= 6
+    _draw_wrapped(
+        p,
+        f"Сумма оплаты: {format_rub(payment.amount)}",
+        x,
+        y,
+        max_width,
+        FONT_BOLD_NAME,
+        13,
+        leading=24,
+    )
+
     p.showPage()
     p.save()
     buffer.seek(0)
@@ -1406,18 +2774,253 @@ def generate_receipt_pdf(payment: BookingPayment) -> bytes:
 </file>
 
 <file path="app/main.py">
+import re
+import logging
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import DataError, IntegrityError
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from app.api import auth, bookings, cars, dictionaries, sales, service
 from app.core.config import settings
-from app.api import auth, cars, bookings, sales, service
+
+logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 
+FIELD_LABELS: dict[str, str] = {
+    "email": "Электронная почта",
+    "username": "Электронная почта",
+    "phone": "Телефон",
+    "password": "Пароль",
+    "first_name": "Имя",
+    "last_name": "Фамилия",
+    "patronymic": "Отчество",
+    "role": "Роль",
+    "position_id": "Должность",
+    "vin": "VIN-номер",
+    "car_vin": "VIN автомобиля",
+    "year": "Год выпуска",
+    "mileage": "Пробег",
+    "price": "Цена",
+    "amount": "Сумма",
+    "total_amount": "Итоговая сумма",
+    "payment_type": "Способ оплаты",
+    "booking_date": "Дата тест-драйва",
+    "booking_time": "Время тест-драйва",
+    "entry_date": "Дата приема",
+    "planned_issue_date": "Плановая дата выдачи",
+    "comment": "Комментарий",
+    "quantity": "Количество",
+    "car_id": "Автомобиль",
+    "client_id": "Клиент",
+    "model_id": "Марка и модель",
+    "body_type_id": "Тип кузова",
+    "drive_type_id": "Тип привода",
+    "transmission_type_id": "Тип КПП",
+    "color_id": "Цвет",
+    "country_id": "Страна производства",
+    "status_id": "Статус автомобиля",
+    "service_type_id": "Тип услуги",
+    "details": "Перечень услуг",
+    "image_url": "URL изображения",
+    "brand": "Марка",
+    "min_price": "Минимальная цена",
+    "max_price": "Максимальная цена",
+    "name": "Наименование",
+    "model": "Модель",
+    "hex_code": "HEX-код цвета",
+    "base_price": "Базовая стоимость",
+}
+
+HTTP_DETAIL_TRANSLATIONS: dict[str, str] = {
+    "Not authenticated": "Требуется авторизация",
+    "Not Found": "Запрашиваемый ресурс не найден",
+    "Method Not Allowed": "Метод запроса не поддерживается",
+    "Forbidden": "Доступ запрещен",
+    "Unauthorized": "Требуется авторизация",
+    "Bad Request": "Некорректный запрос",
+    "Internal Server Error": "Внутренняя ошибка сервера",
+}
+
+
+def _translate_validation_error(err: dict) -> str:
+    loc = err.get("loc", ())
+    raw_field = next(
+        (
+            str(part)
+            for part in reversed(loc)
+            if isinstance(part, str) and part not in ("body", "query", "path")
+        ),
+        None,
+    )
+    field_label = FIELD_LABELS.get(raw_field, raw_field)
+    err_type = err.get("type", "")
+    ctx = err.get("ctx") or {}
+    raw_msg = str(err.get("msg", ""))
+
+    if err_type == "missing":
+        reason = "обязательное поле не заполнено"
+    elif "email" in raw_msg.lower() or (
+        raw_field == "email" and err_type == "value_error"
+    ):
+        reason = "некорректный адрес электронной почты"
+    elif err_type in ("int_parsing", "int_type"):
+        reason = "ожидается целое число"
+    elif err_type in ("float_parsing", "float_type", "decimal_parsing"):
+        reason = "ожидается число"
+    elif err_type == "string_type":
+        reason = "ожидается текстовое значение"
+    elif err_type in ("date_parsing", "date_from_datetime_parsing", "date_type"):
+        reason = "некорректный формат даты (ожидается ГГГГ-ММ-ДД)"
+    elif err_type in ("time_parsing", "time_type"):
+        reason = "некорректный формат времени (ожидается ЧЧ:ММ)"
+    elif err_type == "enum":
+        reason = "указано недопустимое значение"
+    elif err_type in ("greater_than", "greater_than_equal"):
+        bound = ctx.get("ge", ctx.get("gt", ""))
+        reason = f"значение должно быть не меньше {bound}".strip()
+    elif err_type in ("less_than", "less_than_equal"):
+        bound = ctx.get("le", ctx.get("lt", ""))
+        reason = f"значение должно быть не больше {bound}".strip()
+    elif err_type == "string_too_short":
+        min_len = ctx.get("min_length", "")
+        reason = (
+            "поле не может быть пустым"
+            if min_len == 1
+            else f"минимальная длина — {min_len} симв."
+        )
+    elif err_type == "string_pattern_mismatch":
+        reason = (
+            "некорректный HEX-код цвета (ожидается формат #RRGGBB)"
+            if raw_field == "hex_code"
+            else "значение не соответствует ожидаемому формату"
+        )
+    elif err_type == "decimal_max_places":
+        reason = f"укажите не более {ctx.get('decimal_places', 2)} знаков после запятой"
+    elif err_type == "decimal_max_digits":
+        reason = f"допускается не более {ctx.get('max_digits', '')} цифр в числе"
+    elif err_type == "value_error":
+        cleaned = raw_msg.removeprefix("Value error, ").strip()
+        reason = (
+            cleaned if re.search(r"[А-Яа-яЁё]", cleaned) else "некорректное значение"
+        )
+    elif err_type == "string_too_long":
+        reason = f"максимальная длина — {ctx.get('max_length', '')} симв."
+    elif err_type == "list_type":
+        reason = "ожидается список"
+    elif err_type == "json_invalid":
+        reason = "некорректный формат JSON"
+    else:
+        reason = "некорректное значение"
+
+    return f"{field_label}: {reason}" if field_label else reason
+
+
 app = FastAPI(title=settings.PROJECT_NAME)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(request: Request, exc: StarletteHTTPException):
+    detail = exc.detail
+    if isinstance(detail, str):
+        detail = HTTP_DETAIL_TRANSLATIONS.get(detail, detail)
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": detail},
+        headers=exc.headers,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    localized_errors = [
+        {
+            "loc": list(err.get("loc", ())),
+            "msg": _translate_validation_error(err),
+            "type": err.get("type", "validation_error"),
+        }
+        for err in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": localized_errors})
+
+
+@app.exception_handler(IntegrityError)
+async def integrity_error_handler(request: Request, exc: IntegrityError):
+    raw = str(getattr(exc, "orig", exc)).lower()
+    if "positions_name_key" in raw or ("positions" in raw and "unique" in raw):
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "Должность с таким наименованием уже существует"},
+        )
+    if "cars_vin_key" in raw or ("vin" in raw and "unique" in raw):
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "Автомобиль с таким VIN-номером уже существует"},
+        )
+    if "sales_contracts_car_id_key" in raw or (
+        "sales_contracts" in raw and "car_id" in raw
+    ):
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "Договор купли-продажи для этого автомобиля уже оформлен"
+            },
+        )
+    if "users_email_key" in raw or ("email" in raw and "unique" in raw):
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "Пользователь с таким email уже зарегистрирован"},
+        )
+    if "foreign key" in raw:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "detail": "Указана несуществующая связанная запись в справочнике или базе данных"
+            },
+        )
+    if "unique" in raw or "duplicate key" in raw:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "Запись с такими данными уже существует"},
+        )
+    logger.exception("Ошибка целостности БД: %s", exc)
+    return JSONResponse(
+        status_code=400,
+        content={"detail": "Ошибка целостности данных при сохранении"},
+    )
+
+
+@app.exception_handler(DataError)
+async def data_error_handler(request: Request, exc: DataError):
+    raw = str(getattr(exc, "orig", exc)).lower()
+    if "too long" in raw or "right truncation" in raw:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "detail": "Превышена допустимая длина текстового поля (например, VIN должен содержать не более 17 символов)"
+            },
+        )
+    logger.exception("Ошибка формата данных БД: %s", exc)
+    return JSONResponse(
+        status_code=400,
+        content={"detail": "Некорректный формат данных при сохранении"},
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Необработанная ошибка сервера: %s", exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Внутренняя ошибка сервера. Попробуйте позже."},
+    )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -1434,6 +3037,7 @@ app.include_router(cars.router, prefix="/api")
 app.include_router(bookings.router, prefix="/api")
 app.include_router(sales.router, prefix="/api")
 app.include_router(service.router, prefix="/api")
+app.include_router(dictionaries.router, prefix="/api")
 </file>
 
 <file path="docs/app-modules.md">
@@ -1511,12 +3115,19 @@ app.include_router(service.router, prefix="/api")
 
 BEGIN;
 
+INSERT INTO positions (id, name)
+VALUES
+    (1, 'Менеджер продаж'),
+    (2, 'Старший менеджер продаж'),
+    (3, 'Мастер-приёмщик сервиса')
+ON CONFLICT (id) DO NOTHING;
+
 -- 1. Пользователи (CLIENT и MANAGER)
 -- password_hash — пример bcrypt-хэша; при необходимости замените на актуальный хэш из passlib/bcrypt
-INSERT INTO users (id, email, phone, password_hash, first_name, last_name, patronymic, role, position_title)
+INSERT INTO users (id, email, phone, password_hash, first_name, last_name, patronymic, role, position_id)
 VALUES
-    (1, 'manager1@autodealership.local', '+79990001101', '$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW', 'Алексей', 'Смирнов', 'Сергеевич', 'MANAGER', 'Старший менеджер продаж'),
-    (2, 'manager2@autodealership.local', '+79990001102', '$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW', 'Мария', 'Волкова', 'Дмитриевна', 'MANAGER', 'Мастер-приёмщик сервиса'),
+    (1, 'manager1@autodealership.local', '+79990001101', '$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW', 'Алексей', 'Смирнов', 'Сергеевич', 'MANAGER', 2),
+    (2, 'manager2@autodealership.local', '+79990001102', '$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW', 'Мария', 'Волкова', 'Дмитриевна', 'MANAGER', 3),
     (3, 'client1@autodealership.local', '+79990002201', '$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW', 'Иван', 'Петров', 'Александрович', 'CLIENT', NULL),
     (4, 'client2@autodealership.local', '+79990002202', '$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW', 'Елена', 'Соколова', 'Игоревна', 'CLIENT', NULL),
     (5, 'client3@autodealership.local', '+79990002203', '$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW', 'Дмитрий', 'Морозов', NULL, 'CLIENT', NULL)
@@ -1649,6 +3260,7 @@ SELECT setval(pg_get_serial_sequence('sales_contracts', 'id'), COALESCE((SELECT 
 SELECT setval(pg_get_serial_sequence('service_types', 'id'), COALESCE((SELECT MAX(id) FROM service_types), 1), true);
 SELECT setval(pg_get_serial_sequence('service_orders', 'id'), COALESCE((SELECT MAX(id) FROM service_orders), 1), true);
 SELECT setval(pg_get_serial_sequence('service_order_details', 'id'), COALESCE((SELECT MAX(id) FROM service_order_details), 1), true);
+SELECT setval(pg_get_serial_sequence('positions', 'id'), COALESCE((SELECT MAX(id) FROM positions), 1), true);
 
 COMMIT;
 </file>
@@ -1674,7 +3286,8 @@ TRUNCATE TABLE
     colors,
     countries,
     car_statuses,
-    users
+    users,
+    positions
 RESTART IDENTITY CASCADE;
 
 COMMIT;

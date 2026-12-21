@@ -47,8 +47,10 @@ src/
   api/
     client.js
   components/
+    DictionariesPanel.jsx
     Navbar.jsx
     ProtectedRoute.jsx
+    SearchableSelect.jsx
   context/
     AuthContext.jsx
   pages/
@@ -57,6 +59,8 @@ src/
     CarDetailsPage.jsx
     CatalogPage.jsx
     ManagerPage.jsx
+  utils/
+    localization.js
   App.jsx
   index.css
   main.jsx
@@ -175,19 +179,118 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+const KNOWN_ERROR_TRANSLATIONS = {
+  "Email already registered": "Пользователь с таким email уже зарегистрирован",
+  "Incorrect email or password": "Неверный email или пароль",
+  "Could not validate credentials": "Не удалось подтвердить учетные данные",
+  "Operation allowed only for managers": "Операция доступна только менеджерам",
+  "Car not found": "Автомобиль не найден",
+  "Time slot for this car is already booked":
+    "Выбранное время для этого автомобиля уже забронировано",
+  "Payment receipt not found": "Чек об оплате не найден",
+  "Contract not found": "Договор не найден",
+  "Access denied": "Доступ запрещен",
+  "Not authenticated": "Требуется авторизация",
+  "Not Found": "Запрашиваемый ресурс не найден",
+  "Method Not Allowed": "Метод запроса не поддерживается",
+  "Internal Server Error": "Внутренняя ошибка сервера",
+  "Network Error": "Ошибка сети: не удалось подключиться к серверу",
+};
+
+const HTTP_STATUS_FALLBACKS = {
+  400: "Некорректный запрос. Проверьте введенные данные.",
+  401: "Требуется авторизация.",
+  403: "Недостаточно прав для выполнения операции.",
+  404: "Запрашиваемые данные не найдены.",
+  405: "Метод запроса не поддерживается.",
+  409: "Конфликт данных: такая запись уже существует.",
+  422: "Проверьте правильность заполнения полей формы.",
+  500: "Внутренняя ошибка сервера. Попробуйте позже.",
+  502: "Сервер временно недоступен (502). Проверьте, запущен ли бэкенд.",
+  503: "Сервис временно недоступен (503).",
+  504: "Превышено время ожидания ответа от сервера (504).",
+};
+
+function translateMessage(msg) {
+  if (!msg) return "";
+  const trimmed = String(msg).trim();
+  if (KNOWN_ERROR_TRANSLATIONS[trimmed]) {
+    return KNOWN_ERROR_TRANSLATIONS[trimmed];
+  }
+  if (/^Request failed with status code (\d+)$/i.test(trimmed)) {
+    const code = Number(trimmed.match(/(\d+)$/)[1]);
+    return HTTP_STATUS_FALLBACKS[code] || `Ошибка запроса (код ${code}).`;
+  }
+  if (/timeout of \d+ms exceeded/i.test(trimmed)) {
+    return "Превышено время ожидания ответа от сервера.";
+  }
+  if (trimmed === "Field required") {
+    return "обязательное поле не заполнено";
+  }
+  if (/valid email address/i.test(trimmed)) {
+    return "некорректный адрес электронной почты";
+  }
+  return trimmed;
+}
+
 export function extractErrorMessage(error) {
   const detail = error?.response?.data?.detail;
   if (typeof detail === "string") {
-    return detail;
+    return translateMessage(detail);
   }
   if (Array.isArray(detail)) {
-    return detail.map((item) => item.msg || JSON.stringify(item)).join("; ");
+    const messages = detail
+      .map((item) => {
+        if (typeof item === "string") return translateMessage(item);
+        return translateMessage(item?.msg || "Некорректное значение поля");
+      })
+      .filter(Boolean);
+    if (messages.length > 0) {
+      return messages.join("; ");
+    }
   }
-  return error?.message || "Произошла ошибка при выполнении запроса";
+
+  const status = error?.response?.status;
+  if (error?.code === "ECONNABORTED") {
+    return "Превышено время ожидания ответа от сервера.";
+  }
+  if (error?.message === "Network Error") {
+    return KNOWN_ERROR_TRANSLATIONS["Network Error"];
+  }
+  if (status && HTTP_STATUS_FALLBACKS[status]) {
+    return HTTP_STATUS_FALLBACKS[status];
+  }
+  if (error?.message) {
+    return translateMessage(error.message);
+  }
+  return "Произошла ошибка при выполнении запроса.";
+}
+
+async function extractBlobErrorMessage(error) {
+  const data = error?.response?.data;
+  if (data instanceof Blob) {
+    try {
+      const text = await data.text();
+      const parsed = JSON.parse(text);
+      if (parsed?.detail) {
+        return extractErrorMessage({
+          response: { status: error.response.status, data: parsed },
+        });
+      }
+    } catch {
+      // не JSON — используем стандартное сообщение по HTTP-статусу
+    }
+  }
+  return extractErrorMessage(error);
 }
 
 export async function downloadPdfFile(url, fallbackFilename) {
-  const response = await api.get(url, { responseType: "blob" });
+  let response;
+  try {
+    response = await api.get(url, { responseType: "blob" });
+  } catch (error) {
+    throw new Error(await extractBlobErrorMessage(error));
+  }
   const blob = new Blob([response.data], { type: "application/pdf" });
   const downloadUrl = window.URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -200,6 +303,611 @@ export async function downloadPdfFile(url, fallbackFilename) {
 }
 
 export default api;
+</file>
+
+<file path="src/components/DictionariesPanel.jsx">
+import { useCallback, useEffect, useMemo, useState } from "react";
+import api, { extractErrorMessage } from "../api/client";
+
+const HEX_REGEX = /^#[0-9A-Fa-f]{6}$/;
+
+const DICTIONARIES = [
+  {
+    key: "models",
+    title: "Марки и модели",
+    endpoint: "/api/dictionaries/models",
+    affectsCars: true,
+    emptyForm: { brand: "", model: "" },
+    fields: [
+      {
+        name: "brand",
+        label: "Марка",
+        type: "text",
+        maxLength: 100,
+        required: true,
+        placeholder: "Например, Toyota",
+      },
+      {
+        name: "model",
+        label: "Модель",
+        type: "text",
+        maxLength: 100,
+        required: true,
+        placeholder: "Например, Camry",
+      },
+    ],
+    searchFields: ["brand", "model"],
+  },
+  {
+    key: "countries",
+    title: "Страны производства",
+    endpoint: "/api/dictionaries/countries",
+    affectsCars: true,
+    emptyForm: { name: "" },
+    fields: [
+      {
+        name: "name",
+        label: "Наименование страны",
+        type: "text",
+        maxLength: 100,
+        required: true,
+        placeholder: "Например, Япония",
+      },
+    ],
+    searchFields: ["name"],
+  },
+  {
+    key: "body-types",
+    title: "Типы кузовов",
+    endpoint: "/api/dictionaries/body-types",
+    affectsCars: true,
+    emptyForm: { name: "" },
+    fields: [
+      {
+        name: "name",
+        label: "Наименование типа кузова",
+        type: "text",
+        maxLength: 100,
+        required: true,
+        placeholder: "Например, Седан",
+      },
+    ],
+    searchFields: ["name"],
+  },
+  {
+    key: "drive-types",
+    title: "Типы привода",
+    endpoint: "/api/dictionaries/drive-types",
+    affectsCars: true,
+    emptyForm: { name: "" },
+    fields: [
+      {
+        name: "name",
+        label: "Наименование типа привода",
+        type: "text",
+        maxLength: 100,
+        required: true,
+        placeholder: "Например, Полный",
+      },
+    ],
+    searchFields: ["name"],
+  },
+  {
+    key: "transmission-types",
+    title: "Типы КПП",
+    endpoint: "/api/dictionaries/transmission-types",
+    affectsCars: true,
+    emptyForm: { name: "" },
+    fields: [
+      {
+        name: "name",
+        label: "Наименование типа КПП",
+        type: "text",
+        maxLength: 100,
+        required: true,
+        placeholder: "Например, Автомат",
+      },
+    ],
+    searchFields: ["name"],
+  },
+  {
+    key: "colors",
+    title: "Цвета",
+    endpoint: "/api/dictionaries/colors",
+    affectsCars: true,
+    emptyForm: { name: "", hex_code: "#1D4ED8" },
+    fields: [
+      {
+        name: "name",
+        label: "Наименование цвета",
+        type: "text",
+        maxLength: 100,
+        required: true,
+        placeholder: "Например, Чёрный металлик",
+      },
+      {
+        name: "hex_code",
+        label: "HEX-код цвета",
+        type: "color",
+        required: false,
+        placeholder: "#111827",
+      },
+    ],
+    searchFields: ["name", "hex_code"],
+  },
+  {
+    key: "positions",
+    title: "Должности",
+    endpoint: "/api/dictionaries/positions",
+    affectsCars: false,
+    hint: "При переименовании должности её новое название автоматически применяется к сотрудникам с этой должностью.",
+    emptyForm: { name: "" },
+    fields: [
+      {
+        name: "name",
+        label: "Наименование должности",
+        type: "text",
+        maxLength: 100,
+        required: true,
+        placeholder: "Например, Старший менеджер продаж",
+      },
+    ],
+    searchFields: ["name"],
+  },
+  {
+    key: "service-types",
+    title: "Типы услуг",
+    endpoint: "/api/dictionaries/service-types",
+    affectsCars: false,
+    emptyForm: { name: "", base_price: "" },
+    fields: [
+      {
+        name: "name",
+        label: "Наименование услуги",
+        type: "text",
+        maxLength: 150,
+        required: true,
+        placeholder: "Например, Плановое ТО",
+      },
+      {
+        name: "base_price",
+        label: "Базовая стоимость (₽)",
+        type: "price",
+        required: true,
+        placeholder: "14500",
+      },
+    ],
+    searchFields: ["name"],
+  },
+];
+
+export default function DictionariesPanel({ onDictionaryChanged }) {
+  const [selectedKey, setSelectedKey] = useState(DICTIONARIES[0].key);
+  const [items, setItems] = useState([]);
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState(DICTIONARIES[0].emptyForm);
+  const [feedback, setFeedback] = useState({ type: "", text: "" });
+
+  const activeDict = useMemo(
+    () => DICTIONARIES.find((d) => d.key === selectedKey) || DICTIONARIES[0],
+    [selectedKey],
+  );
+
+  const loadItems = useCallback(async (dict) => {
+    const response = await api.get(dict.endpoint);
+    return response.data;
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setFeedback({ type: "", text: "" });
+    setEditingId(null);
+    setSearch("");
+    setForm(activeDict.emptyForm);
+
+    loadItems(activeDict)
+      .then((data) => {
+        if (!cancelled) setItems(data);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setItems([]);
+          setFeedback({ type: "error", text: extractErrorMessage(err) });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDict, loadItems]);
+
+  const filteredItems = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return items;
+    return items.filter((item) =>
+      activeDict.searchFields.some((field) =>
+        String(item[field] ?? "")
+          .toLowerCase()
+          .includes(query),
+      ),
+    );
+  }, [items, search, activeDict]);
+
+  const handleEdit = (item) => {
+    setEditingId(item.id);
+    const nextForm = {};
+    activeDict.fields.forEach((field) => {
+      const value = item[field.name];
+      nextForm[field.name] =
+        value === null || value === undefined ? "" : String(value);
+    });
+    setForm(nextForm);
+    setFeedback({ type: "", text: "" });
+  };
+
+  const handleCancelEdit = () => {
+    setEditingId(null);
+    setForm(activeDict.emptyForm);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setFeedback({ type: "", text: "" });
+
+    const payload = {};
+    for (const field of activeDict.fields) {
+      const raw = String(form[field.name] ?? "").trim();
+
+      if (field.type === "text") {
+        if (field.required && !raw) {
+          setFeedback({
+            type: "error",
+            text: `Поле «${field.label}» не может быть пустым.`,
+          });
+          return;
+        }
+        payload[field.name] = raw;
+      } else if (field.type === "color") {
+        if (!raw) {
+          payload[field.name] = null;
+        } else if (!HEX_REGEX.test(raw)) {
+          setFeedback({
+            type: "error",
+            text: "Укажите корректный HEX-код цвета в формате #RRGGBB (например, #1E3A8A) или очистите поле.",
+          });
+          return;
+        } else {
+          payload[field.name] = raw.toUpperCase();
+        }
+      } else if (field.type === "price") {
+        const normalized = raw.replace(",", ".");
+        const numeric = Number(normalized);
+        if (!raw || !Number.isFinite(numeric) || numeric < 0) {
+          setFeedback({
+            type: "error",
+            text: "Укажите корректную базовую стоимость (неотрицательное число).",
+          });
+          return;
+        }
+        if (numeric > 99999999.99) {
+          setFeedback({
+            type: "error",
+            text: "Базовая стоимость не может превышать 99 999 999,99 ₽.",
+          });
+          return;
+        }
+        if (!/^\d+(\.\d{1,2})?$/.test(normalized)) {
+          setFeedback({
+            type: "error",
+            text: "В базовой стоимости допускается не более 2 знаков после запятой.",
+          });
+          return;
+        }
+        payload[field.name] = numeric;
+      }
+    }
+
+    setSubmitting(true);
+    try {
+      if (editingId !== null) {
+        await api.put(`${activeDict.endpoint}/${editingId}`, payload);
+        setFeedback({
+          type: "success",
+          text: `Запись в справочнике «${activeDict.title}» успешно обновлена.`,
+        });
+      } else {
+        await api.post(activeDict.endpoint, payload);
+        setFeedback({
+          type: "success",
+          text: `Новая запись добавлена в справочник «${activeDict.title}».`,
+        });
+      }
+
+      setEditingId(null);
+      setForm(activeDict.emptyForm);
+      const refreshed = await loadItems(activeDict);
+      setItems(refreshed);
+
+      onDictionaryChanged?.(activeDict.key);
+    } catch (err) {
+      setFeedback({ type: "error", text: extractErrorMessage(err) });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div>
+      <div className="dict-pills">
+        {DICTIONARIES.map((dict) => (
+          <button
+            key={dict.key}
+            type="button"
+            className={`dict-pill ${dict.key === selectedKey ? "active" : ""}`}
+            onClick={() => setSelectedKey(dict.key)}
+          >
+            {dict.title}
+          </button>
+        ))}
+      </div>
+
+      {feedback.text && (
+        <div
+          className={`alert ${feedback.type === "success" ? "alert-success" : "alert-error"}`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      <div className="two-col">
+        <div className="card">
+          <h3 style={{ marginBottom: "14px" }}>
+            {editingId !== null
+              ? `Редактирование записи — ${activeDict.title}`
+              : `Новая запись — ${activeDict.title}`}
+          </h3>
+
+          {activeDict.hint && (
+            <p className="car-meta" style={{ marginBottom: "14px" }}>
+              {activeDict.hint}
+            </p>
+          )}
+
+          <form onSubmit={handleSubmit}>
+            {activeDict.fields.map((field) => {
+              if (field.type === "color") {
+                const currentHex = form[field.name] ?? "";
+                const pickerValue = HEX_REGEX.test(currentHex)
+                  ? currentHex
+                  : "#1D4ED8";
+
+                return (
+                  <div className="form-group" key={field.name}>
+                    <label>{field.label}</label>
+                    <div className="color-input-row">
+                      <input
+                        type="color"
+                        className="color-picker"
+                        value={pickerValue}
+                        title="Выбрать цвет"
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            [field.name]: e.target.value.toUpperCase(),
+                          })
+                        }
+                      />
+                      <input
+                        type="text"
+                        className="input"
+                        maxLength={7}
+                        placeholder={field.placeholder}
+                        value={currentHex}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            [field.name]: e.target.value.toUpperCase(),
+                          })
+                        }
+                      />
+                      {currentHex && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => setForm({ ...form, [field.name]: "" })}
+                        >
+                          Очистить
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+
+              if (field.type === "price") {
+                return (
+                  <div className="form-group" key={field.name}>
+                    <label>
+                      {field.label}
+                      {field.required ? " *" : ""}
+                    </label>
+                    <input
+                      type="number"
+                      className="input"
+                      min="0"
+                      max="99999999.99"
+                      step="0.01"
+                      required={field.required}
+                      placeholder={field.placeholder}
+                      value={form[field.name] ?? ""}
+                      onChange={(e) =>
+                        setForm({ ...form, [field.name]: e.target.value })
+                      }
+                    />
+                  </div>
+                );
+              }
+
+              return (
+                <div className="form-group" key={field.name}>
+                  <label>
+                    {field.label}
+                    {field.required ? " *" : ""}
+                  </label>
+                  <input
+                    type="text"
+                    className="input"
+                    maxLength={field.maxLength}
+                    required={field.required}
+                    placeholder={field.placeholder}
+                    value={form[field.name] ?? ""}
+                    onChange={(e) =>
+                      setForm({ ...form, [field.name]: e.target.value })
+                    }
+                  />
+                </div>
+              );
+            })}
+
+            <div style={{ display: "flex", gap: "10px", marginTop: "6px" }}>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={submitting}
+              >
+                {submitting
+                  ? "Сохранение..."
+                  : editingId !== null
+                    ? "Сохранить изменения"
+                    : "Добавить запись"}
+              </button>
+              {editingId !== null && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleCancelEdit}
+                >
+                  Отмена
+                </button>
+              )}
+            </div>
+          </form>
+        </div>
+
+        <div className="card table-wrap">
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "12px",
+              flexWrap: "wrap",
+              marginBottom: "14px",
+            }}
+          >
+            <h3>
+              {activeDict.title} ({items.length})
+            </h3>
+            <input
+              type="text"
+              className="input"
+              style={{ maxWidth: "240px" }}
+              placeholder="Поиск по списку..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+
+          {loading ? (
+            <p>Загрузка справочника...</p>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  {activeDict.fields.map((field) => (
+                    <th key={field.name}>{field.label}</th>
+                  ))}
+                  <th style={{ width: "130px" }}>Действие</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredItems.length === 0 ? (
+                  <tr>
+                    <td colSpan={activeDict.fields.length + 1}>
+                      {items.length === 0
+                        ? "Справочник пока пуст."
+                        : "По запросу ничего не найдено."}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredItems.map((item) => (
+                    <tr
+                      key={item.id}
+                      className={editingId === item.id ? "row-editing" : ""}
+                    >
+                      {activeDict.fields.map((field) => {
+                        if (field.type === "color") {
+                          return (
+                            <td key={field.name}>
+                              {item.hex_code ? (
+                                <span className="color-cell">
+                                  <span
+                                    className="color-swatch"
+                                    style={{ backgroundColor: item.hex_code }}
+                                  />
+                                  <span>{item.hex_code}</span>
+                                </span>
+                              ) : (
+                                "Не задан"
+                              )}
+                            </td>
+                          );
+                        }
+
+                        if (field.type === "price") {
+                          return (
+                            <td key={field.name}>
+                              {Number(item[field.name]).toLocaleString(
+                                "ru-RU",
+                                {
+                                  minimumFractionDigits: 0,
+                                  maximumFractionDigits: 2,
+                                },
+                              )}{" "}
+                              ₽
+                            </td>
+                          );
+                        }
+
+                        return <td key={field.name}>{item[field.name]}</td>;
+                      })}
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => handleEdit(item)}
+                        >
+                          Изменить
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 </file>
 
 <file path="src/components/Navbar.jsx">
@@ -301,6 +1009,243 @@ export default function ProtectedRoute({ children, requiredRole }) {
   }
 
   return children;
+}
+</file>
+
+<file path="src/components/SearchableSelect.jsx">
+import { useEffect, useMemo, useRef, useState } from "react";
+
+export default function SearchableSelect({
+  options = [],
+  value = "",
+  onChange,
+  placeholder = "Нажмите для выбора или начните ввод...",
+  emptyMessage = "Ничего не найдено",
+  disabled = false,
+  required = false,
+  allowClear = false,
+}) {
+  const containerRef = useRef(null);
+  const inputRef = useRef(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const [isFiltering, setIsFiltering] = useState(false);
+  const [query, setQuery] = useState("");
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
+
+  const selectedOption = useMemo(
+    () =>
+      options.find(
+        (opt) =>
+          value !== "" &&
+          value !== null &&
+          value !== undefined &&
+          String(opt.value) === String(value),
+      ) || null,
+    [options, value],
+  );
+
+  const filteredOptions = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    if (!isFiltering || !normalized) return options;
+    return options.filter((opt) => {
+      const haystack = [opt.label, opt.sublabel, opt.searchText]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(normalized);
+    });
+  }, [options, query, isFiltering]);
+
+  useEffect(() => {
+    setHighlightedIndex(0);
+  }, [query, isOpen]);
+
+  useEffect(() => {
+    const handleOutsideClick = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setIsOpen(false);
+        setIsFiltering(false);
+        setQuery("");
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  const handleSelect = (opt) => {
+    onChange(opt.value, opt);
+    setIsOpen(false);
+    setIsFiltering(false);
+    setQuery("");
+  };
+
+  const handleOpen = () => {
+    if (disabled) return;
+    setIsOpen(true);
+    setIsFiltering(false);
+    setQuery("");
+  };
+
+  const handleInputFocus = (e) => {
+    handleOpen();
+    e.target.select();
+  };
+
+  const handleInputChange = (e) => {
+    const nextValue = e.target.value;
+    setIsOpen(true);
+    setIsFiltering(true);
+    setQuery(nextValue);
+    if (nextValue === "") {
+      onChange("", null);
+    }
+  };
+
+  const handleKeyDown = (e) => {
+    if (disabled) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!isOpen) {
+        setIsOpen(true);
+      } else if (filteredOptions.length > 0) {
+        setHighlightedIndex((prev) =>
+          prev + 1 < filteredOptions.length ? prev + 1 : 0,
+        );
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!isOpen) {
+        setIsOpen(true);
+      } else if (filteredOptions.length > 0) {
+        setHighlightedIndex((prev) =>
+          prev - 1 >= 0 ? prev - 1 : filteredOptions.length - 1,
+        );
+      }
+    } else if (e.key === "Enter") {
+      if (isOpen && filteredOptions[highlightedIndex]) {
+        e.preventDefault();
+        handleSelect(filteredOptions[highlightedIndex]);
+      }
+    } else if (e.key === "Escape") {
+      setIsOpen(false);
+      setIsFiltering(false);
+      setQuery("");
+      inputRef.current?.blur();
+    }
+  };
+
+  const displayValue = isFiltering ? query : (selectedOption?.label ?? "");
+
+  return (
+    <div className="searchable-select" ref={containerRef}>
+      <div className="searchable-input-wrap">
+        {!isFiltering && selectedOption?.swatch && (
+          <span
+            className="color-swatch searchable-leading-swatch"
+            style={{ backgroundColor: selectedOption.swatch }}
+          />
+        )}
+        <input
+          ref={inputRef}
+          type="text"
+          className={`input searchable-input ${!isFiltering && selectedOption?.swatch ? "with-swatch" : ""}`}
+          value={displayValue}
+          placeholder={placeholder}
+          disabled={disabled}
+          aria-required={required}
+          aria-expanded={isOpen}
+          autoComplete="off"
+          onFocus={handleInputFocus}
+          onClick={() => {
+            if (!isOpen) handleOpen();
+          }}
+          onChange={handleInputChange}
+          onKeyDown={handleKeyDown}
+        />
+        <div className="searchable-actions">
+          {allowClear && selectedOption && !disabled && (
+            <button
+              type="button"
+              className="searchable-icon-btn"
+              title="Очистить"
+              tabIndex={-1}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onChange("", null);
+                setQuery("");
+                setIsFiltering(false);
+                inputRef.current?.focus();
+              }}
+            >
+              ×
+            </button>
+          )}
+          <button
+            type="button"
+            className="searchable-icon-btn"
+            tabIndex={-1}
+            disabled={disabled}
+            aria-label="Открыть список"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              if (isOpen) {
+                setIsOpen(false);
+                setIsFiltering(false);
+                setQuery("");
+              } else {
+                handleOpen();
+                inputRef.current?.focus();
+              }
+            }}
+          >
+            {isOpen ? "▴" : "▾"}
+          </button>
+        </div>
+      </div>
+
+      {isOpen && (
+        <div className="searchable-dropdown" role="listbox">
+          {filteredOptions.length === 0 ? (
+            <div className="searchable-empty">{emptyMessage}</div>
+          ) : (
+            filteredOptions.map((opt, idx) => {
+              const isSelected =
+                selectedOption &&
+                String(selectedOption.value) === String(opt.value);
+              const isActive = idx === highlightedIndex;
+              return (
+                <div
+                  key={opt.value}
+                  role="option"
+                  aria-selected={Boolean(isSelected)}
+                  className={`searchable-option ${isSelected ? "selected" : ""} ${isActive ? "active" : ""}`}
+                  onMouseEnter={() => setHighlightedIndex(idx)}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    handleSelect(opt);
+                  }}
+                >
+                  <div className="searchable-option-main">
+                    {opt.swatch && (
+                      <span
+                        className="color-swatch"
+                        style={{ backgroundColor: opt.swatch }}
+                      />
+                    )}
+                    <span>{opt.label}</span>
+                  </div>
+                  {opt.sublabel && (
+                    <div className="searchable-option-sub">{opt.sublabel}</div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 </file>
 
@@ -615,6 +1560,16 @@ export default function AuthPage() {
 import { useEffect, useState } from "react";
 import api, { downloadPdfFile, extractErrorMessage } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import {
+  formatDateRu,
+  formatDateTimeRu,
+  formatTimeRu,
+  getPaymentStatusLabel,
+  getPaymentTypeLabel,
+  getServiceStatusLabel,
+  getStatusPillClass,
+  getTestDriveStatusLabel,
+} from "../utils/localization";
 
 export default function CabinetPage() {
   const { user } = useAuth();
@@ -661,7 +1616,7 @@ export default function CabinetPage() {
     try {
       await downloadPdfFile(
         `/api/sales/${contractId}/pdf`,
-        `sales-contract-${contractId}.pdf`,
+        `договор-купли-продажи-${contractId}.pdf`,
       );
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -673,7 +1628,7 @@ export default function CabinetPage() {
     try {
       await downloadPdfFile(
         `/api/bookings/payment/${paymentId}/pdf`,
-        `booking-receipt-${paymentId}.pdf`,
+        `чек-бронирования-${paymentId}.pdf`,
       );
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -749,10 +1704,14 @@ export default function CabinetPage() {
                     <tr key={item.id}>
                       <td>{item.id}</td>
                       <td>{item.car_id}</td>
-                      <td>{item.booking_date}</td>
-                      <td>{item.booking_time}</td>
+                      <td>{formatDateRu(item.booking_date)}</td>
+                      <td>{formatTimeRu(item.booking_time)}</td>
                       <td>
-                        <span className="status-pill">{item.status}</span>
+                        <span
+                          className={`status-pill ${getStatusPillClass(item.status)}`}
+                        >
+                          {getTestDriveStatusLabel(item.status)}
+                        </span>
                       </td>
                       <td>{item.comment || "—"}</td>
                     </tr>
@@ -786,10 +1745,8 @@ export default function CabinetPage() {
                     <tr key={c.id}>
                       <td>{c.id}</td>
                       <td>{c.car_id}</td>
-                      <td>
-                        {new Date(c.contract_timestamp).toLocaleString("ru-RU")}
-                      </td>
-                      <td>{c.payment_type}</td>
+                      <td>{formatDateTimeRu(c.contract_timestamp)}</td>
+                      <td>{getPaymentTypeLabel(c.payment_type)}</td>
                       <td>
                         {Number(c.total_amount).toLocaleString("ru-RU")} ₽
                       </td>
@@ -859,15 +1816,13 @@ export default function CabinetPage() {
                       <tr key={p.id}>
                         <td>{p.id}</td>
                         <td>{p.car_id}</td>
-                        <td>
-                          {new Date(p.payment_timestamp).toLocaleString(
-                            "ru-RU",
-                          )}
-                        </td>
+                        <td>{formatDateTimeRu(p.payment_timestamp)}</td>
                         <td>{Number(p.amount).toLocaleString("ru-RU")} ₽</td>
                         <td>
-                          <span className="status-pill available">
-                            {p.status}
+                          <span
+                            className={`status-pill ${getStatusPillClass(p.status)}`}
+                          >
+                            {getPaymentStatusLabel(p.status)}
                           </span>
                         </td>
                         <td>
@@ -908,10 +1863,18 @@ export default function CabinetPage() {
                     <tr key={order.id}>
                       <td>{order.id}</td>
                       <td>{order.car_vin}</td>
-                      <td>{order.entry_date}</td>
-                      <td>{order.planned_issue_date || "—"}</td>
+                      <td>{formatDateRu(order.entry_date)}</td>
                       <td>
-                        <span className="status-pill">{order.status}</span>
+                        {order.planned_issue_date
+                          ? formatDateRu(order.planned_issue_date)
+                          : "—"}
+                      </td>
+                      <td>
+                        <span
+                          className={`status-pill ${getStatusPillClass(order.status)}`}
+                        >
+                          {getServiceStatusLabel(order.status)}
+                        </span>
                       </td>
                     </tr>
                   ))
@@ -931,6 +1894,10 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import api, { downloadPdfFile, extractErrorMessage } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import {
+  getCarStatusPillClass,
+  getPaymentStatusLabel,
+} from "../utils/localization";
 
 const FALLBACK_IMAGE =
   "https://placehold.co/800x500/e2e8f0/475569?text=Автомобиль";
@@ -1009,10 +1976,6 @@ export default function CarDetailsPage() {
       });
       const payment = response.data;
       setPaymentResult(payment);
-
-      const storageKey = `payments_user_${user.id}`;
-      const existing = JSON.parse(localStorage.getItem(storageKey) || "[]");
-      localStorage.setItem(storageKey, JSON.stringify([payment, ...existing]));
     } catch (err) {
       setPayError(extractErrorMessage(err));
     } finally {
@@ -1022,10 +1985,11 @@ export default function CarDetailsPage() {
 
   const handleDownloadReceipt = async () => {
     if (!paymentResult) return;
+    setPayError("");
     try {
       await downloadPdfFile(
         `/api/bookings/payment/${paymentResult.id}/pdf`,
-        `booking-receipt-${paymentResult.id}.pdf`,
+        `чек-бронирования-${paymentResult.id}.pdf`,
       );
     } catch (err) {
       setPayError(extractErrorMessage(err));
@@ -1087,7 +2051,9 @@ export default function CarDetailsPage() {
             <h1>
               {car.model_ref.brand} {car.model_ref.model} ({car.year})
             </h1>
-            <span className={`status-pill ${isSold ? "sold" : "available"}`}>
+            <span
+              className={`status-pill ${getCarStatusPillClass(car.status?.name)}`}
+            >
               {car.status?.name}
             </span>
           </div>
@@ -1123,7 +2089,17 @@ export default function CarDetailsPage() {
               </tr>
               <tr>
                 <th>Цвет</th>
-                <td>{car.color?.name}</td>
+                <td>
+                  <span className="color-cell">
+                    {car.color?.hex_code && (
+                      <span
+                        className="color-swatch"
+                        style={{ backgroundColor: car.color.hex_code }}
+                      />
+                    )}
+                    <span>{car.color?.name}</span>
+                  </span>
+                </td>
               </tr>
               <tr>
                 <th>Страна сборки</th>
@@ -1234,7 +2210,7 @@ export default function CarDetailsPage() {
                       <strong>Бронирование подтверждено!</strong> Платеж №
                       {paymentResult.id} на сумму{" "}
                       {Number(paymentResult.amount).toLocaleString("ru-RU")} ₽ (
-                      {paymentResult.status}).
+                      {getPaymentStatusLabel(paymentResult.status)}).
                     </p>
                     <button
                       type="button"
@@ -1319,16 +2295,6 @@ export default function CatalogPage() {
 
       const response = await api.get("/api/cars", { params });
       setCars(response.data);
-
-      if (bodyTypes.length === 0 && response.data.length > 0) {
-        const uniqueBodies = new Map();
-        response.data.forEach((car) => {
-          if (car.body_type) {
-            uniqueBodies.set(car.body_type.id, car.body_type.name);
-          }
-        });
-        setBodyTypes(Array.from(uniqueBodies, ([id, name]) => ({ id, name })));
-      }
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -1338,6 +2304,10 @@ export default function CatalogPage() {
 
   useEffect(() => {
     loadCars();
+    api
+      .get("/api/dictionaries/body-types")
+      .then((res) => setBodyTypes(res.data))
+      .catch(() => {});
   }, []);
 
   const handleFilterSubmit = (e) => {
@@ -1503,17 +2473,24 @@ export default function CatalogPage() {
 </file>
 
 <file path="src/pages/ManagerPage.jsx">
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import api, { downloadPdfFile, extractErrorMessage } from "../api/client";
+import DictionariesPanel from "../components/DictionariesPanel";
+import SearchableSelect from "../components/SearchableSelect";
+import {
+  formatUserFio,
+  getCarStatusPillClass,
+  getServiceStatusLabel,
+} from "../utils/localization";
 
 const EMPTY_CAR_FORM = {
-  model_id: 1,
-  body_type_id: 1,
-  drive_type_id: 1,
-  transmission_type_id: 1,
-  color_id: 1,
-  country_id: 1,
-  status_id: 1,
+  model_id: "",
+  body_type_id: "",
+  drive_type_id: "",
+  transmission_type_id: "",
+  color_id: "",
+  country_id: "",
+  status_id: "",
   vin: "",
   year: 2026,
   mileage: 0,
@@ -1521,17 +2498,31 @@ const EMPTY_CAR_FORM = {
   image_url: "",
 };
 
+const EMPTY_SERVICE_ROW = { service_type_id: "", quantity: 1, price: "" };
+
 export default function ManagerPage() {
   const [activeTab, setActiveTab] = useState("cars");
   const [cars, setCars] = useState([]);
-  const [editingCarId, setEditingCarId] = useState(null);
+  const [editingCar, setEditingCar] = useState(null);
   const [carForm, setCarForm] = useState(EMPTY_CAR_FORM);
+
+  const [dicts, setDicts] = useState({
+    models: [],
+    bodyTypes: [],
+    driveTypes: [],
+    transmissionTypes: [],
+    colors: [],
+    countries: [],
+    carStatuses: [],
+    serviceTypes: [],
+    clients: [],
+  });
 
   const [saleForm, setSaleForm] = useState({
     car_id: "",
     client_id: "",
     total_amount: "",
-    payment_type: "Безналичный расчет",
+    payment_type: "BANK_TRANSFER",
   });
   const [createdContract, setCreatedContract] = useState(null);
 
@@ -1540,27 +2531,151 @@ export default function ManagerPage() {
     car_vin: "",
     entry_date: new Date().toISOString().slice(0, 10),
     planned_issue_date: "",
-    details: [{ service_type_id: 1, quantity: 1, price: 5000 }],
+    details: [{ ...EMPTY_SERVICE_ROW }],
   });
 
   const [feedback, setFeedback] = useState({ type: "", text: "" });
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchCars = async () => {
+  const fetchCars = useCallback(async () => {
     try {
       const response = await api.get("/api/cars");
       setCars(response.data);
     } catch (err) {
       setFeedback({ type: "error", text: extractErrorMessage(err) });
     }
-  };
+  }, []);
+
+  const fetchReferenceData = useCallback(async () => {
+    try {
+      const [
+        modelsRes,
+        bodyTypesRes,
+        driveTypesRes,
+        transRes,
+        colorsRes,
+        countriesRes,
+        statusesRes,
+        serviceTypesRes,
+        clientsRes,
+      ] = await Promise.all([
+        api.get("/api/dictionaries/models"),
+        api.get("/api/dictionaries/body-types"),
+        api.get("/api/dictionaries/drive-types"),
+        api.get("/api/dictionaries/transmission-types"),
+        api.get("/api/dictionaries/colors"),
+        api.get("/api/dictionaries/countries"),
+        api.get("/api/dictionaries/car-statuses"),
+        api.get("/api/dictionaries/service-types"),
+        api.get("/api/auth/clients"),
+      ]);
+      setDicts({
+        models: modelsRes.data,
+        bodyTypes: bodyTypesRes.data,
+        driveTypes: driveTypesRes.data,
+        transmissionTypes: transRes.data,
+        colors: colorsRes.data,
+        countries: countriesRes.data,
+        carStatuses: statusesRes.data,
+        serviceTypes: serviceTypesRes.data,
+        clients: clientsRes.data,
+      });
+    } catch (err) {
+      setFeedback({ type: "error", text: extractErrorMessage(err) });
+    }
+  }, []);
 
   useEffect(() => {
     fetchCars();
-  }, []);
+    fetchReferenceData();
+  }, [fetchCars, fetchReferenceData]);
+
+  const handleDictionaryChanged = useCallback(() => {
+    fetchCars();
+    fetchReferenceData();
+  }, [fetchCars, fetchReferenceData]);
+
+  const modelOptions = useMemo(
+    () =>
+      dicts.models.map((m) => ({
+        value: m.id,
+        label: `${m.brand} ${m.model}`,
+      })),
+    [dicts.models],
+  );
+
+  const bodyTypeOptions = useMemo(
+    () => dicts.bodyTypes.map((x) => ({ value: x.id, label: x.name })),
+    [dicts.bodyTypes],
+  );
+
+  const driveTypeOptions = useMemo(
+    () => dicts.driveTypes.map((x) => ({ value: x.id, label: x.name })),
+    [dicts.driveTypes],
+  );
+
+  const transmissionOptions = useMemo(
+    () => dicts.transmissionTypes.map((x) => ({ value: x.id, label: x.name })),
+    [dicts.transmissionTypes],
+  );
+
+  const colorOptions = useMemo(
+    () =>
+      dicts.colors.map((c) => ({
+        value: c.id,
+        label: c.name,
+        sublabel: c.hex_code || undefined,
+        swatch: c.hex_code || undefined,
+      })),
+    [dicts.colors],
+  );
+
+  const countryOptions = useMemo(
+    () => dicts.countries.map((x) => ({ value: x.id, label: x.name })),
+    [dicts.countries],
+  );
+
+  const statusOptions = useMemo(
+    () => dicts.carStatuses.map((x) => ({ value: x.id, label: x.name })),
+    [dicts.carStatuses],
+  );
+
+  const clientOptions = useMemo(
+    () =>
+      dicts.clients.map((cl) => ({
+        value: cl.id,
+        label: formatUserFio(cl),
+        sublabel: `${cl.phone} • ${cl.email}`,
+      })),
+    [dicts.clients],
+  );
+
+  const serviceTypeOptions = useMemo(
+    () =>
+      dicts.serviceTypes.map((st) => ({
+        value: st.id,
+        label: st.name,
+        sublabel: `Базовая стоимость: ${Number(st.base_price).toLocaleString("ru-RU")} ₽`,
+        base_price: st.base_price,
+      })),
+    [dicts.serviceTypes],
+  );
+
+  const availableSaleCarOptions = useMemo(
+    () =>
+      cars
+        .filter((c) => !c.status?.name?.toLowerCase().includes("продан"))
+        .map((c) => ({
+          value: c.id,
+          label: `${c.model_ref.brand} ${c.model_ref.model} (${c.year})`,
+          sublabel: `VIN: ${c.vin} • ${Number(c.price).toLocaleString("ru-RU")} ₽ • ${c.status?.name || ""}`,
+          price: c.price,
+        })),
+    [cars],
+  );
 
   const handleSelectCarForEdit = (car) => {
-    setEditingCarId(car.id);
+    setEditingCar(car);
     setCarForm({
       model_id: car.model_ref.id,
       body_type_id: car.body_type.id,
@@ -1580,8 +2695,29 @@ export default function ManagerPage() {
 
   const handleCarSubmit = async (e) => {
     e.preventDefault();
-    setSubmitting(true);
     setFeedback({ type: "", text: "" });
+
+    const requiredDictFields = [
+      ["model_id", "Марка и модель"],
+      ["body_type_id", "Тип кузова"],
+      ["drive_type_id", "Тип привода"],
+      ["transmission_type_id", "Тип КПП"],
+      ["color_id", "Цвет"],
+      ["country_id", "Страна производства"],
+      ["status_id", "Статус автомобиля"],
+    ];
+
+    for (const [field, label] of requiredDictFields) {
+      if (!carForm[field]) {
+        setFeedback({
+          type: "error",
+          text: `Выберите значение из списка в поле «${label}».`,
+        });
+        return;
+      }
+    }
+
+    setSubmitting(true);
     try {
       const payload = {
         model_id: Number(carForm.model_id),
@@ -1598,21 +2734,23 @@ export default function ManagerPage() {
         image_url: carForm.image_url.trim() || null,
       };
 
-      if (editingCarId) {
-        await api.put(`/api/cars/${editingCarId}`, payload);
+      if (editingCar) {
+        const res = await api.put(`/api/cars/${editingCar.id}`, payload);
+        const updated = res.data;
         setFeedback({
           type: "success",
-          text: `Автомобиль ID ${editingCarId} успешно обновлен.`,
+          text: `Автомобиль ${updated.model_ref.brand} ${updated.model_ref.model} (VIN: ${updated.vin}) успешно обновлен.`,
         });
       } else {
-        await api.post("/api/cars", payload);
+        const res = await api.post("/api/cars", payload);
+        const created = res.data;
         setFeedback({
           type: "success",
-          text: "Новый автомобиль успешно добавлен в каталог.",
+          text: `Автомобиль ${created.model_ref.brand} ${created.model_ref.model} (VIN: ${created.vin}) добавлен в каталог.`,
         });
       }
 
-      setEditingCarId(null);
+      setEditingCar(null);
       setCarForm(EMPTY_CAR_FORM);
       await fetchCars();
     } catch (err) {
@@ -1624,9 +2762,19 @@ export default function ManagerPage() {
 
   const handleSaleSubmit = async (e) => {
     e.preventDefault();
-    setSubmitting(true);
     setFeedback({ type: "", text: "" });
     setCreatedContract(null);
+
+    if (!saleForm.car_id) {
+      setFeedback({ type: "error", text: "Выберите автомобиль для продажи." });
+      return;
+    }
+    if (!saleForm.client_id) {
+      setFeedback({ type: "error", text: "Выберите клиента (покупателя)." });
+      return;
+    }
+
+    setSubmitting(true);
     try {
       const response = await api.post("/api/sales", {
         car_id: Number(saleForm.car_id),
@@ -1637,13 +2785,13 @@ export default function ManagerPage() {
       setCreatedContract(response.data);
       setFeedback({
         type: "success",
-        text: `Договор купли-продажи №${response.data.id} оформлен. Статус автомобиля обновлен.`,
+        text: `Договор купли-продажи №${response.data.id} оформлен. Статус автомобиля обновлен на «Продан».`,
       });
       setSaleForm({
         car_id: "",
         client_id: "",
         total_amount: "",
-        payment_type: "Безналичный расчет",
+        payment_type: "BANK_TRANSFER",
       });
       await fetchCars();
     } catch (err) {
@@ -1653,13 +2801,22 @@ export default function ManagerPage() {
     }
   };
 
+  const handleDownloadContract = async (contractId) => {
+    setFeedback({ type: "", text: "" });
+    try {
+      await downloadPdfFile(
+        `/api/sales/${contractId}/pdf`,
+        `договор-купли-продажи-${contractId}.pdf`,
+      );
+    } catch (err) {
+      setFeedback({ type: "error", text: extractErrorMessage(err) });
+    }
+  };
+
   const handleAddServiceRow = () => {
     setServiceForm({
       ...serviceForm,
-      details: [
-        ...serviceForm.details,
-        { service_type_id: 1, quantity: 1, price: 3000 },
-      ],
+      details: [...serviceForm.details, { ...EMPTY_SERVICE_ROW }],
     });
   };
 
@@ -1668,35 +2825,87 @@ export default function ManagerPage() {
     setServiceForm({ ...serviceForm, details: updated });
   };
 
-  const handleServiceDetailChange = (index, field, value) => {
-    const updated = serviceForm.details.map((row, idx) =>
-      idx === index ? { ...row, [field]: Number(value) } : row,
-    );
+  const handleServiceRowChange = (index, field, value, option = null) => {
+    const updated = serviceForm.details.map((row, idx) => {
+      if (idx !== index) return row;
+      if (field === "service_type_id") {
+        return {
+          ...row,
+          service_type_id: value,
+          price:
+            option && option.base_price !== undefined
+              ? String(option.base_price)
+              : row.price,
+        };
+      }
+      return { ...row, [field]: value };
+    });
     setServiceForm({ ...serviceForm, details: updated });
   };
 
   const handleServiceSubmit = async (e) => {
     e.preventDefault();
-    setSubmitting(true);
     setFeedback({ type: "", text: "" });
+
+    if (!serviceForm.client_id) {
+      setFeedback({
+        type: "error",
+        text: "Выберите клиента для заказ-наряда.",
+      });
+      return;
+    }
+
+    const preparedDetails = [];
+    for (const row of serviceForm.details) {
+      if (!row.service_type_id) {
+        setFeedback({
+          type: "error",
+          text: "Выберите тип услуги в каждой строке заказ-наряда.",
+        });
+        return;
+      }
+      const priceNum = Number(row.price);
+      const qtyNum = Number(row.quantity);
+      if (!Number.isFinite(qtyNum) || qtyNum < 1) {
+        setFeedback({
+          type: "error",
+          text: "Количество по каждой услуге должно быть не меньше 1.",
+        });
+        return;
+      }
+      if (row.price === "" || !Number.isFinite(priceNum) || priceNum < 0) {
+        setFeedback({
+          type: "error",
+          text: "Укажите корректную стоимость для каждой услуги.",
+        });
+        return;
+      }
+      preparedDetails.push({
+        service_type_id: Number(row.service_type_id),
+        quantity: qtyNum,
+        price: priceNum,
+      });
+    }
+
+    setSubmitting(true);
     try {
       const response = await api.post("/api/service", {
         client_id: Number(serviceForm.client_id),
         car_vin: serviceForm.car_vin.trim(),
         entry_date: serviceForm.entry_date,
         planned_issue_date: serviceForm.planned_issue_date || null,
-        details: serviceForm.details,
+        details: preparedDetails,
       });
       setFeedback({
         type: "success",
-        text: `Заказ-наряд №${response.data.id} успешно создан (статус: ${response.data.status}).`,
+        text: `Заказ-наряд №${response.data.id} успешно создан (статус: ${getServiceStatusLabel(response.data.status)}).`,
       });
       setServiceForm({
         client_id: "",
         car_vin: "",
         entry_date: new Date().toISOString().slice(0, 10),
         planned_issue_date: "",
-        details: [{ service_type_id: 1, quantity: 1, price: 5000 }],
+        details: [{ ...EMPTY_SERVICE_ROW }],
       });
     } catch (err) {
       setFeedback({ type: "error", text: extractErrorMessage(err) });
@@ -1740,6 +2949,16 @@ export default function ManagerPage() {
         >
           Сервисное обслуживание (ТО)
         </button>
+        <button
+          type="button"
+          className={`tab-btn ${activeTab === "dictionaries" ? "active" : ""}`}
+          onClick={() => {
+            setActiveTab("dictionaries");
+            setFeedback({ type: "", text: "" });
+          }}
+        >
+          Справочники
+        </button>
       </div>
 
       {feedback.text && (
@@ -1754,8 +2973,8 @@ export default function ManagerPage() {
         <div className="two-col">
           <div className="card">
             <h3 style={{ marginBottom: "14px" }}>
-              {editingCarId
-                ? `Редактирование автомобиля ID ${editingCarId}`
+              {editingCar
+                ? `Редактирование: ${editingCar.model_ref.brand} ${editingCar.model_ref.model} (${editingCar.vin})`
                 : "Добавление автомобиля"}
             </h3>
             <form onSubmit={handleCarSubmit}>
@@ -1764,6 +2983,7 @@ export default function ManagerPage() {
                 <input
                   type="text"
                   className="input"
+                  maxLength={17}
                   required
                   value={carForm.vin}
                   onChange={(e) =>
@@ -1771,6 +2991,7 @@ export default function ManagerPage() {
                   }
                 />
               </div>
+
               <div
                 style={{
                   display: "grid",
@@ -1779,99 +3000,96 @@ export default function ManagerPage() {
                 }}
               >
                 <div className="form-group">
-                  <label>ID модели *</label>
-                  <input
-                    type="number"
-                    className="input"
-                    min="1"
-                    required
+                  <label>Марка и модель *</label>
+                  <SearchableSelect
+                    options={modelOptions}
                     value={carForm.model_id}
-                    onChange={(e) =>
-                      setCarForm({ ...carForm, model_id: e.target.value })
+                    required
+                    placeholder="Выберите марку и модель..."
+                    onChange={(val) =>
+                      setCarForm({ ...carForm, model_id: val })
                     }
                   />
                 </div>
+
                 <div className="form-group">
-                  <label>ID типа кузова *</label>
-                  <input
-                    type="number"
-                    className="input"
-                    min="1"
-                    required
+                  <label>Тип кузова *</label>
+                  <SearchableSelect
+                    options={bodyTypeOptions}
                     value={carForm.body_type_id}
-                    onChange={(e) =>
-                      setCarForm({ ...carForm, body_type_id: e.target.value })
+                    required
+                    placeholder="Выберите тип кузова..."
+                    onChange={(val) =>
+                      setCarForm({ ...carForm, body_type_id: val })
                     }
                   />
                 </div>
+
                 <div className="form-group">
-                  <label>ID типа привода *</label>
-                  <input
-                    type="number"
-                    className="input"
-                    min="1"
-                    required
+                  <label>Тип привода *</label>
+                  <SearchableSelect
+                    options={driveTypeOptions}
                     value={carForm.drive_type_id}
-                    onChange={(e) =>
-                      setCarForm({ ...carForm, drive_type_id: e.target.value })
+                    required
+                    placeholder="Выберите тип привода..."
+                    onChange={(val) =>
+                      setCarForm({ ...carForm, drive_type_id: val })
                     }
                   />
                 </div>
+
                 <div className="form-group">
-                  <label>ID трансмиссии *</label>
-                  <input
-                    type="number"
-                    className="input"
-                    min="1"
-                    required
+                  <label>Тип КПП *</label>
+                  <SearchableSelect
+                    options={transmissionOptions}
                     value={carForm.transmission_type_id}
-                    onChange={(e) =>
-                      setCarForm({
-                        ...carForm,
-                        transmission_type_id: e.target.value,
-                      })
+                    required
+                    placeholder="Выберите тип КПП..."
+                    onChange={(val) =>
+                      setCarForm({ ...carForm, transmission_type_id: val })
                     }
                   />
                 </div>
+
                 <div className="form-group">
-                  <label>ID цвета *</label>
-                  <input
-                    type="number"
-                    className="input"
-                    min="1"
-                    required
+                  <label>Цвет *</label>
+                  <SearchableSelect
+                    options={colorOptions}
                     value={carForm.color_id}
-                    onChange={(e) =>
-                      setCarForm({ ...carForm, color_id: e.target.value })
+                    required
+                    placeholder="Выберите цвет..."
+                    onChange={(val) =>
+                      setCarForm({ ...carForm, color_id: val })
                     }
                   />
                 </div>
+
                 <div className="form-group">
-                  <label>ID страны *</label>
-                  <input
-                    type="number"
-                    className="input"
-                    min="1"
-                    required
+                  <label>Страна производства *</label>
+                  <SearchableSelect
+                    options={countryOptions}
                     value={carForm.country_id}
-                    onChange={(e) =>
-                      setCarForm({ ...carForm, country_id: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="form-group">
-                  <label>ID статуса *</label>
-                  <input
-                    type="number"
-                    className="input"
-                    min="1"
                     required
-                    value={carForm.status_id}
-                    onChange={(e) =>
-                      setCarForm({ ...carForm, status_id: e.target.value })
+                    placeholder="Выберите страну..."
+                    onChange={(val) =>
+                      setCarForm({ ...carForm, country_id: val })
                     }
                   />
                 </div>
+
+                <div className="form-group">
+                  <label>Статус автомобиля *</label>
+                  <SearchableSelect
+                    options={statusOptions}
+                    value={carForm.status_id}
+                    required
+                    placeholder="Выберите статус..."
+                    onChange={(val) =>
+                      setCarForm({ ...carForm, status_id: val })
+                    }
+                  />
+                </div>
+
                 <div className="form-group">
                   <label>Год выпуска *</label>
                   <input
@@ -1886,6 +3104,7 @@ export default function ManagerPage() {
                     }
                   />
                 </div>
+
                 <div className="form-group">
                   <label>Пробег (км) *</label>
                   <input
@@ -1899,6 +3118,7 @@ export default function ManagerPage() {
                     }
                   />
                 </div>
+
                 <div className="form-group">
                   <label>Цена (₽) *</label>
                   <input
@@ -1913,32 +3133,34 @@ export default function ManagerPage() {
                   />
                 </div>
               </div>
+
               <div className="form-group">
                 <label>URL или путь к фотографии</label>
                 <input
                   type="text"
                   className="input"
-                  placeholder="/static/cars/camry.png"
+                  placeholder="/static/cars/camry-2024.jpg"
                   value={carForm.image_url}
                   onChange={(e) =>
                     setCarForm({ ...carForm, image_url: e.target.value })
                   }
                 />
               </div>
+
               <div style={{ display: "flex", gap: "10px" }}>
                 <button
                   type="submit"
                   className="btn btn-primary"
                   disabled={submitting}
                 >
-                  {editingCarId ? "Сохранить изменения" : "Добавить в каталог"}
+                  {editingCar ? "Сохранить изменения" : "Добавить в каталог"}
                 </button>
-                {editingCarId && (
+                {editingCar && (
                   <button
                     type="button"
                     className="btn btn-secondary"
                     onClick={() => {
-                      setEditingCarId(null);
+                      setEditingCar(null);
                       setCarForm(EMPTY_CAR_FORM);
                     }}
                   >
@@ -1950,39 +3172,72 @@ export default function ManagerPage() {
           </div>
 
           <div className="card table-wrap">
-            <h3 style={{ marginBottom: "14px" }}>Текущие автомобили в БД</h3>
+            <h3 style={{ marginBottom: "14px" }}>
+              Автомобили в каталоге ({cars.length})
+            </h3>
             <table>
               <thead>
                 <tr>
-                  <th>ID</th>
                   <th>Модель</th>
                   <th>VIN</th>
+                  <th>Цвет</th>
                   <th>Цена</th>
                   <th>Статус</th>
                   <th>Действие</th>
                 </tr>
               </thead>
               <tbody>
-                {cars.map((car) => (
-                  <tr key={car.id}>
-                    <td>{car.id}</td>
-                    <td>
-                      {car.model_ref.brand} {car.model_ref.model} ({car.year})
-                    </td>
-                    <td>{car.vin}</td>
-                    <td>{Number(car.price).toLocaleString("ru-RU")} ₽</td>
-                    <td>{car.status?.name}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => handleSelectCarForEdit(car)}
-                      >
-                        Изменить
-                      </button>
-                    </td>
+                {cars.length === 0 ? (
+                  <tr>
+                    <td colSpan="6">Каталог пока пуст.</td>
                   </tr>
-                ))}
+                ) : (
+                  cars.map((car) => (
+                    <tr
+                      key={car.id}
+                      className={editingCar?.id === car.id ? "row-editing" : ""}
+                    >
+                      <td>
+                        <div>
+                          {car.model_ref.brand} {car.model_ref.model} (
+                          {car.year})
+                        </div>
+                        <div className="cell-sub">
+                          {car.body_type?.name} • {car.transmission_type?.name}
+                        </div>
+                      </td>
+                      <td>{car.vin}</td>
+                      <td>
+                        <span className="color-cell">
+                          {car.color?.hex_code && (
+                            <span
+                              className="color-swatch"
+                              style={{ backgroundColor: car.color.hex_code }}
+                            />
+                          )}
+                          <span>{car.color?.name || "—"}</span>
+                        </span>
+                      </td>
+                      <td>{Number(car.price).toLocaleString("ru-RU")} ₽</td>
+                      <td>
+                        <span
+                          className={`status-pill ${getCarStatusPillClass(car.status?.name)}`}
+                        >
+                          {car.status?.name}
+                        </span>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => handleSelectCarForEdit(car)}
+                        >
+                          Изменить
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -1990,52 +3245,41 @@ export default function ManagerPage() {
       )}
 
       {activeTab === "sales" && (
-        <div className="card" style={{ maxWidth: "580px" }}>
+        <div className="card" style={{ maxWidth: "600px" }}>
           <h3 style={{ marginBottom: "14px" }}>
             Оформление договора купли-продажи
           </h3>
           <form onSubmit={handleSaleSubmit}>
             <div className="form-group">
               <label>Автомобиль для продажи *</label>
-              <select
-                className="select"
-                required
+              <SearchableSelect
+                options={availableSaleCarOptions}
                 value={saleForm.car_id}
-                onChange={(e) => {
-                  const selected = cars.find(
-                    (c) => c.id === Number(e.target.value),
-                  );
+                required
+                placeholder="Выберите автомобиль или введите марку/VIN..."
+                emptyMessage="Нет автомобилей, доступных для продажи"
+                onChange={(val, opt) =>
                   setSaleForm({
                     ...saleForm,
-                    car_id: e.target.value,
-                    total_amount: selected
-                      ? selected.price
-                      : saleForm.total_amount,
-                  });
-                }}
-              >
-                <option value="">Выберите автомобиль</option>
-                {cars.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    ID {c.id}: {c.model_ref.brand} {c.model_ref.model} ({c.vin})
-                    — {c.status?.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="form-group">
-              <label>ID клиента (покупателя) *</label>
-              <input
-                type="number"
-                className="input"
-                min="1"
-                required
-                value={saleForm.client_id}
-                onChange={(e) =>
-                  setSaleForm({ ...saleForm, client_id: e.target.value })
+                    car_id: val,
+                    total_amount: opt ? opt.price : saleForm.total_amount,
+                  })
                 }
               />
             </div>
+
+            <div className="form-group">
+              <label>Клиент (покупатель) *</label>
+              <SearchableSelect
+                options={clientOptions}
+                value={saleForm.client_id}
+                required
+                placeholder="Выберите клиента или начните ввод ФИО/телефона..."
+                emptyMessage="Клиенты не найдены"
+                onChange={(val) => setSaleForm({ ...saleForm, client_id: val })}
+              />
+            </div>
+
             <div className="form-group">
               <label>Итоговая сумма сделки (₽) *</label>
               <input
@@ -2049,6 +3293,7 @@ export default function ManagerPage() {
                 }
               />
             </div>
+
             <div className="form-group">
               <label>Способ оплаты *</label>
               <select
@@ -2058,11 +3303,12 @@ export default function ManagerPage() {
                   setSaleForm({ ...saleForm, payment_type: e.target.value })
                 }
               >
-                <option value="Безналичный расчет">Безналичный расчет</option>
-                <option value="Наличный расчет">Наличный расчет</option>
-                <option value="Автокредит">Автокредит</option>
+                <option value="BANK_TRANSFER">Безналичный расчет</option>
+                <option value="CASH">Наличный расчет</option>
+                <option value="CREDIT">Автокредит</option>
               </select>
             </div>
+
             <button
               type="submit"
               className="btn btn-primary"
@@ -2079,12 +3325,7 @@ export default function ManagerPage() {
               <button
                 type="button"
                 className="btn btn-success"
-                onClick={() =>
-                  downloadPdfFile(
-                    `/api/sales/${createdContract.id}/pdf`,
-                    `sales-contract-${createdContract.id}.pdf`,
-                  )
-                }
+                onClick={() => handleDownloadContract(createdContract.id)}
               >
                 Скачать договор купли-продажи №{createdContract.id} (PDF)
               </button>
@@ -2094,7 +3335,7 @@ export default function ManagerPage() {
       )}
 
       {activeTab === "service" && (
-        <div className="card" style={{ maxWidth: "720px" }}>
+        <div className="card" style={{ maxWidth: "780px" }}>
           <h3 style={{ marginBottom: "14px" }}>Создание заказ-наряда на ТО</h3>
           <form onSubmit={handleServiceSubmit}>
             <div
@@ -2105,18 +3346,15 @@ export default function ManagerPage() {
               }}
             >
               <div className="form-group">
-                <label>ID клиента *</label>
-                <input
-                  type="number"
-                  className="input"
-                  min="1"
-                  required
+                <label>Клиент *</label>
+                <SearchableSelect
+                  options={clientOptions}
                   value={serviceForm.client_id}
-                  onChange={(e) =>
-                    setServiceForm({
-                      ...serviceForm,
-                      client_id: e.target.value,
-                    })
+                  required
+                  placeholder="Выберите клиента или введите ФИО..."
+                  emptyMessage="Клиенты не найдены"
+                  onChange={(val) =>
+                    setServiceForm({ ...serviceForm, client_id: val })
                   }
                 />
               </div>
@@ -2125,7 +3363,9 @@ export default function ManagerPage() {
                 <input
                   type="text"
                   className="input"
+                  maxLength={17}
                   required
+                  placeholder="Например, XW7BF4FK00S100001"
                   value={serviceForm.car_vin}
                   onChange={(e) =>
                     setServiceForm({ ...serviceForm, car_vin: e.target.value })
@@ -2171,26 +3411,22 @@ export default function ManagerPage() {
                 key={index}
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "1.2fr 0.8fr 1fr auto",
+                  gridTemplateColumns: "1.6fr 0.65fr 0.9fr auto",
                   gap: "10px",
                   alignItems: "end",
                   marginBottom: "10px",
                 }}
               >
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label>ID типа услуги</label>
-                  <input
-                    type="number"
-                    className="input"
-                    min="1"
-                    required
+                  <label>Тип услуги *</label>
+                  <SearchableSelect
+                    options={serviceTypeOptions}
                     value={row.service_type_id}
-                    onChange={(e) =>
-                      handleServiceDetailChange(
-                        index,
-                        "service_type_id",
-                        e.target.value,
-                      )
+                    required
+                    placeholder="Выберите услугу..."
+                    emptyMessage="Услуги не найдены"
+                    onChange={(val, opt) =>
+                      handleServiceRowChange(index, "service_type_id", val, opt)
                     }
                   />
                 </div>
@@ -2203,11 +3439,7 @@ export default function ManagerPage() {
                     required
                     value={row.quantity}
                     onChange={(e) =>
-                      handleServiceDetailChange(
-                        index,
-                        "quantity",
-                        e.target.value,
-                      )
+                      handleServiceRowChange(index, "quantity", e.target.value)
                     }
                   />
                 </div>
@@ -2217,10 +3449,11 @@ export default function ManagerPage() {
                     type="number"
                     className="input"
                     min="0"
+                    step="0.01"
                     required
                     value={row.price}
                     onChange={(e) =>
-                      handleServiceDetailChange(index, "price", e.target.value)
+                      handleServiceRowChange(index, "price", e.target.value)
                     }
                   />
                 </div>
@@ -2254,8 +3487,133 @@ export default function ManagerPage() {
           </form>
         </div>
       )}
+
+      {activeTab === "dictionaries" && (
+        <DictionariesPanel onDictionaryChanged={handleDictionaryChanged} />
+      )}
     </div>
   );
+}
+</file>
+
+<file path="src/utils/localization.js">
+export const TEST_DRIVE_STATUS_LABELS = {
+  PENDING: "Ожидает подтверждения",
+  CONFIRMED: "Подтвержден",
+  CANCELLED: "Отменен",
+  COMPLETED: "Завершен",
+};
+
+export const PAYMENT_STATUS_LABELS = {
+  PAID: "Оплачено",
+  PENDING: "Ожидает оплаты",
+  CANCELLED: "Отменено",
+  REFUNDED: "Возврат средств",
+  FAILED: "Ошибка оплаты",
+};
+
+export const SERVICE_ORDER_STATUS_LABELS = {
+  PENDING: "Ожидает",
+  IN_PROGRESS: "В работе",
+  READY: "Готов к выдаче",
+  COMPLETED: "Завершен",
+  CANCELLED: "Отменен",
+};
+
+export const PAYMENT_TYPE_LABELS = {
+  BANK_TRANSFER: "Безналичный расчет",
+  CASH: "Наличный расчет",
+  CREDIT: "Автокредит",
+  AUTO_CREDIT: "Автокредит",
+  CARD: "Банковская карта",
+};
+
+function mapLabel(value, dictionary, fallback = "Не указан") {
+  if (!value) return fallback;
+  const trimmed = String(value).trim();
+  return dictionary[trimmed.toUpperCase()] || trimmed;
+}
+
+export function getTestDriveStatusLabel(status) {
+  return mapLabel(status, TEST_DRIVE_STATUS_LABELS);
+}
+
+export function getPaymentStatusLabel(status) {
+  return mapLabel(status, PAYMENT_STATUS_LABELS);
+}
+
+export function getServiceStatusLabel(status) {
+  return mapLabel(status, SERVICE_ORDER_STATUS_LABELS);
+}
+
+export function getPaymentTypeLabel(paymentType) {
+  return mapLabel(paymentType, PAYMENT_TYPE_LABELS);
+}
+
+export function getStatusPillClass(status) {
+  const code = String(status || "")
+    .trim()
+    .toUpperCase();
+  if (["CONFIRMED", "PAID", "COMPLETED", "READY"].includes(code)) {
+    return "available";
+  }
+  if (["CANCELLED", "FAILED", "REFUNDED"].includes(code)) {
+    return "sold";
+  }
+  if (["PENDING", "IN_PROGRESS"].includes(code)) {
+    return "pending";
+  }
+  return "";
+}
+
+export function getCarStatusPillClass(statusName) {
+  const lower = String(statusName || "").toLowerCase();
+  if (lower.includes("продан")) return "sold";
+  if (lower.includes("заброн")) return "pending";
+  if (lower.includes("пути")) return "info";
+  return "available";
+}
+
+export function formatDateRu(value) {
+  if (!value) return "—";
+  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match) {
+    return `${match[3]}.${match[2]}.${match[1]}`;
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? String(value)
+    : date.toLocaleDateString("ru-RU");
+}
+
+export function formatTimeRu(value) {
+  if (!value) return "—";
+  const match = String(value).match(/^(\d{2}:\d{2})/);
+  return match ? match[1] : String(value);
+}
+
+export function formatDateTimeRu(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? String(value)
+    : date.toLocaleString("ru-RU");
+}
+
+export function formatUserFio(user) {
+  if (!user) return "—";
+  const parts = [user.last_name, user.first_name, user.patronymic]
+    .map((p) => (p ? String(p).trim() : ""))
+    .filter(Boolean);
+  return parts.length > 0 ? parts.join(" ") : "—";
+}
+
+export function formatCarLabel(car) {
+  if (!car) return "Автомобиль не указан";
+  const brand = car.model_ref?.brand || "";
+  const model = car.model_ref?.model || "";
+  const name = [brand, model].filter(Boolean).join(" ").trim() || "Автомобиль";
+  return car.year ? `${name} (${car.year})` : name;
 }
 </file>
 
@@ -2630,6 +3988,192 @@ th {
   .two-col {
     grid-template-columns: 1fr;
   }
+}
+
+.dict-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.dict-pill {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--secondary);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.dict-pill:hover {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.dict-pill.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.color-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-picker {
+  width: 44px;
+  height: 39px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.color-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid #cbd5e1;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.row-editing td {
+  background-color: #eff6ff;
+}
+
+.searchable-select {
+  position: relative;
+  width: 100%;
+}
+
+.searchable-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.searchable-input {
+  padding-right: 52px;
+}
+
+.searchable-input.with-swatch {
+  padding-left: 34px;
+}
+
+.searchable-leading-swatch {
+  position: absolute;
+  left: 10px;
+  pointer-events: none;
+}
+
+.searchable-actions {
+  position: absolute;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.searchable-icon-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.searchable-icon-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  color: var(--text);
+}
+
+.searchable-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+  z-index: 60;
+}
+
+.searchable-option {
+  padding: 8px 12px;
+  cursor: pointer;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 0.9rem;
+}
+
+.searchable-option:last-child {
+  border-bottom: none;
+}
+
+.searchable-option.active {
+  background: #f1f5f9;
+}
+
+.searchable-option.selected {
+  background: #eff6ff;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.searchable-option-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.searchable-option-sub {
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 400;
+  margin-top: 2px;
+}
+
+.searchable-empty {
+  padding: 10px 12px;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.cell-sub {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.service-list-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.84rem;
 }
 </file>
 
