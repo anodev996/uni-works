@@ -1,0 +1,3290 @@
+This file is a merged representation of a subset of the codebase, containing specifically included files and files not matching ignore patterns, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of a subset of the repository's contents that is considered the most important context.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Only files matching these patterns are included: Assets/**, Packages/manifest.json, ProjectSettings/ProjectVersion.txt, ProjectSettings/TagManager.asset, ProjectSettings/EditorBuildSettings.asset
+- Files matching these patterns are excluded: **/*.meta, **/*.prefab, **/*.unity, **/*.scene, Assets/**/*.asset, Assets/**/*.mat, Assets/**/*.anim, Assets/**/*.controller, Assets/**/*.overrideController, Assets/**/*.renderTexture, Assets/**/*.lighting, Assets/**/*.physicMaterial, Assets/**/*.physicsMaterial2D, Assets/**/*.FBX, Assets/**/*.shadergraph, Assets/**/*.fbx, Assets/**/*.shadersubgraph, Assets/**/*.shader, **/Shaders/*
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="Assets/Materials/Terrain/ShaderGraphs/CustomFunctions/CustomLighting.hlsl">
+void MainLight_half(float3 WorldPos, out half3 Direction, out half3 Color, out half DistanceAtten, out half ShadowAtten)
+{
+#ifdef SHADERGRAPH_PREVIEW
+	Direction = half3(0.5, 0.5, 0);
+	Color = 1;
+	DistanceAtten = 1;
+	ShadowAtten = 1;
+#else
+	half4 shadowCoord = TransformWorldToShadowCoord(WorldPos);
+	Light mainLight = GetMainLight(shadowCoord);
+	Direction = mainLight.direction;
+	Color = mainLight.color;
+	DistanceAtten = mainLight.distanceAttenuation;
+	
+#if !defined(_MAIN_LIGHT_SHADOWS) || defined(_RECEIVE_SHADOWS_OFF)
+	ShadowAtten = 1.0h;
+#endif
+	ShadowAtten = mainLight.shadowAttenuation;
+#endif
+}
+
+
+void AdditionalLights_half(half3 WorldPos, half3 WorldNormal, half3 WorldView, out half3 Diffuse)
+{
+	half3 diffuseColor = 0;
+
+#ifndef SHADERGRAPH_PREVIEW
+	WorldNormal = normalize(WorldNormal);
+	WorldView = SafeNormalize(WorldView);
+	int pixelLightCount = GetAdditionalLightsCount();
+	for (int i = 0; i < pixelLightCount; ++i)
+	{
+		Light light = GetAdditionalLight(i, WorldPos);
+		half3 attenuatedLightColor = light.color * (light.distanceAttenuation * light.shadowAttenuation);
+		diffuseColor += LightingLambert(attenuatedLightColor, light.direction, WorldNormal);
+	}
+#endif
+
+	Diffuse = diffuseColor;
+}
+
+
+
+void ReflectionUV_half(half2 screenUV, half3 normalWS, half3 posWS, out half2 reflectionUV)
+{
+
+	const half f = 0.02f;
+	half3 viewVec = _WorldSpaceCameraPos - posWS;
+	half3 reflNormalWS = lerp(normalWS, normalize(float3(normalWS.x * f, 1.f, normalWS.z * f)), saturate(length(viewVec.xz) / 250.f));
+	// get the perspective projection
+	float2 p11_22 = float2(unity_CameraInvProjection._11, unity_CameraInvProjection._22) * 10;
+	// conver the uvs into view space by "undoing" projection
+	float3 viewDir = -(float3((screenUV * 2 - 1) / p11_22, -1));
+
+	half3 viewNormal = mul(reflNormalWS, (float3x3)GetWorldToViewMatrix()).xyz;
+	half3 reflectVector = reflect(-viewDir, viewNormal);
+
+	reflectionUV = screenUV + reflNormalWS.zx * half2(0.05, 0.05);
+}
+</file>
+
+<file path="Assets/Materials/Terrain/ShaderGraphs/CustomFunctions/PseudoSubsurface.hlsl">
+void PseudoSubsurface_half (half3 WorldPosition, half3 WorldNormal, half3 SSRadius, half ShadowResponse, out half3 ssAmount)
+{
+
+#ifdef SHADERGRAPH_PREVIEW
+	half3 color = half3(0,0,0);
+	half3 atten = 1;
+	half3 dir = half3 (0.707, 0, 0.707);
+	
+#else
+	half4 shadowCoord = TransformWorldToShadowCoord(WorldPosition);
+	Light mainLight = GetMainLight(shadowCoord);
+	half3 color = mainLight.color;
+	half3 atten = mainLight.shadowAttenuation;
+	half3 dir = mainLight.direction;
+	
+#endif
+
+    half NdotL = dot(WorldNormal, -1 * dir);
+    half alpha = SSRadius;
+    half theta_m = acos(-alpha); // boundary of the lighting function
+
+    half theta = max(0, NdotL + alpha) - alpha;
+    half normalizer = (2 + alpha) / (2 * (1 + alpha));
+    half wrapped  = (pow(((theta + alpha) / (1 + alpha)), 1 + alpha)) * normalizer;
+	half shadow = lerp (1, atten, ShadowResponse);
+    ssAmount = abs(color * shadow  * wrapped);
+
+}
+</file>
+
+<file path="Assets/Materials/Terrain/Terrain/Layers/Black_Sand_A.terrainlayer">
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1953259897 &8574412962073106934
+TerrainLayer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Black_Sand_A
+  m_DiffuseTexture: {fileID: 2800000, guid: 5370e8cbe9780a64c8696c0bba52f0c0, type: 3}
+  m_NormalMapTexture: {fileID: 2800000, guid: 8ec1e59b59d8ad443998ff65ed5d2ef1, type: 3}
+  m_MaskMapTexture: {fileID: 2800000, guid: 8f485f5700012c943991debe5485cd52, type: 3}
+  m_TileSize: {x: 40, y: 40}
+  m_TileOffset: {x: 0, y: 0}
+  m_Specular: {r: 0, g: 0, b: 0, a: 0}
+  m_Metallic: 0
+  m_Smoothness: 0
+  m_NormalScale: 1
+  m_DiffuseRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_DiffuseRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_MaskMapRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_MaskMapRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_SmoothnessSource: 1
+</file>
+
+<file path="Assets/Materials/Terrain/Terrain/Layers/Black_Sand_Rocks_B.terrainlayer">
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1953259897 &8574412962073106934
+TerrainLayer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Black_Sand_Rocks_B
+  m_DiffuseTexture: {fileID: 2800000, guid: 0afea738efa8860449f9eeeed3cfccff, type: 3}
+  m_NormalMapTexture: {fileID: 2800000, guid: ce4a9a75db8927542990028b457f4dfb, type: 3}
+  m_MaskMapTexture: {fileID: 2800000, guid: 81b7eb4d1a1fcf641be1e573702c3d02, type: 3}
+  m_TileSize: {x: 10, y: 10}
+  m_TileOffset: {x: 0, y: 0}
+  m_Specular: {r: 0, g: 0, b: 0, a: 0}
+  m_Metallic: 0
+  m_Smoothness: 0
+  m_NormalScale: 2
+  m_DiffuseRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_DiffuseRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_MaskMapRemapMin: {x: 0, y: 0, z: -0.30399993, w: 0}
+  m_MaskMapRemapMax: {x: 1, y: 1, z: 0.6960001, w: 1}
+  m_SmoothnessSource: 1
+</file>
+
+<file path="Assets/Materials/Terrain/Terrain/Layers/Cliff_Mossy_E.terrainlayer">
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1953259897 &8574412962073106934
+TerrainLayer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Cliff_Mossy_E
+  m_DiffuseTexture: {fileID: 2800000, guid: cd95fbe3123334a4c9481be91c393676, type: 3}
+  m_NormalMapTexture: {fileID: 2800000, guid: baea39ff667a6864f9adde3d95e6117b, type: 3}
+  m_MaskMapTexture: {fileID: 2800000, guid: 6d37720c628c43c4c984dc030b616a21, type: 3}
+  m_TileSize: {x: 25, y: 25}
+  m_TileOffset: {x: 0, y: 0}
+  m_Specular: {r: 0, g: 0, b: 0, a: 0}
+  m_Metallic: 0
+  m_Smoothness: 0
+  m_NormalScale: 1.5
+  m_DiffuseRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_DiffuseRemapMax: {x: 0.735849, y: 0.6872552, z: 0.62246346, w: 1}
+  m_MaskMapRemapMin: {x: 0, y: 0, z: -0, w: 0}
+  m_MaskMapRemapMax: {x: 1, y: 1, z: 1, w: 0.6150762}
+  m_SmoothnessSource: 1
+</file>
+
+<file path="Assets/Materials/Terrain/Terrain/Layers/Grass_A.terrainlayer">
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1953259897 &8574412962073106934
+TerrainLayer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Grass_A
+  m_DiffuseTexture: {fileID: 2800000, guid: f4285078fb81d3141899575032fdd78d, type: 3}
+  m_NormalMapTexture: {fileID: 2800000, guid: cb53a7291636bdd4bb9c86e450f77538, type: 3}
+  m_MaskMapTexture: {fileID: 2800000, guid: 7c0de774df88dd84f9645f9b7cba1712, type: 3}
+  m_TileSize: {x: 20, y: 20}
+  m_TileOffset: {x: 0, y: 0}
+  m_Specular: {r: 1, g: 1, b: 1, a: 0}
+  m_Metallic: 0
+  m_Smoothness: 0
+  m_NormalScale: 1
+  m_DiffuseRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_DiffuseRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_MaskMapRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_MaskMapRemapMax: {x: 1, y: 1, z: 1, w: 0.16680042}
+  m_SmoothnessSource: 1
+</file>
+
+<file path="Assets/Materials/Terrain/Terrain/Layers/Grass_B.terrainlayer">
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1953259897 &8574412962073106934
+TerrainLayer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Grass_B
+  m_DiffuseTexture: {fileID: 2800000, guid: 0a84a7aff9e23bc4c9c9082ee1f65ce4, type: 3}
+  m_NormalMapTexture: {fileID: 2800000, guid: 9d274b9d945370e46b0d017e951754d3, type: 3}
+  m_MaskMapTexture: {fileID: 2800000, guid: 24274e2d8f34256419d9649bc24b52e5, type: 3}
+  m_TileSize: {x: 14, y: 14}
+  m_TileOffset: {x: 0, y: 0}
+  m_Specular: {r: 0, g: 0, b: 0, a: 0}
+  m_Metallic: 0
+  m_Smoothness: 0
+  m_NormalScale: 2
+  m_DiffuseRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_DiffuseRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_MaskMapRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_MaskMapRemapMax: {x: 1, y: 1, z: 1, w: 0.12109059}
+  m_SmoothnessSource: 1
+</file>
+
+<file path="Assets/Materials/Terrain/Terrain/Layers/Grass_Moss_A.terrainlayer">
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1953259897 &8574412962073106934
+TerrainLayer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Grass_Moss_A
+  m_DiffuseTexture: {fileID: 2800000, guid: 7f83d6302474e1744b10c7a7271eca6c, type: 3}
+  m_NormalMapTexture: {fileID: 2800000, guid: c84df01bc923db9459722f5b39fa4d92, type: 3}
+  m_MaskMapTexture: {fileID: 2800000, guid: 8056ab1389c6f0d47b21401128a2db77, type: 3}
+  m_TileSize: {x: 2, y: 2}
+  m_TileOffset: {x: 0, y: 0}
+  m_Specular: {r: 0, g: 0, b: 0, a: 0}
+  m_Metallic: 0
+  m_Smoothness: 0
+  m_NormalScale: 2
+  m_DiffuseRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_DiffuseRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_MaskMapRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_MaskMapRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_SmoothnessSource: 1
+</file>
+
+<file path="Assets/Materials/Terrain/Terrain/Layers/Grass_Soil_A.terrainlayer">
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1953259897 &8574412962073106934
+TerrainLayer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Grass_Soil_A
+  m_DiffuseTexture: {fileID: 2800000, guid: 3c1bca931093ab04c8261b972fa57bbd, type: 3}
+  m_NormalMapTexture: {fileID: 2800000, guid: c84df01bc923db9459722f5b39fa4d92, type: 3}
+  m_MaskMapTexture: {fileID: 2800000, guid: 8056ab1389c6f0d47b21401128a2db77, type: 3}
+  m_TileSize: {x: 12, y: 12}
+  m_TileOffset: {x: 0, y: 0}
+  m_Specular: {r: 0, g: 0, b: 0, a: 0}
+  m_Metallic: 0
+  m_Smoothness: 0
+  m_NormalScale: 2
+  m_DiffuseRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_DiffuseRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_MaskMapRemapMin: {x: 0, y: 0, z: -0.19080001, w: 0}
+  m_MaskMapRemapMax: {x: 1, y: 0.74017644, z: 0.20920002, w: 0.5829992}
+  m_SmoothnessSource: 1
+</file>
+
+<file path="Assets/Materials/Terrain/Terrain/Layers/Heather_A.terrainlayer">
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1953259897 &8574412962073106934
+TerrainLayer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Heather_A
+  m_DiffuseTexture: {fileID: 2800000, guid: 56cedb6ddfd7766489068b7a4224c5f9, type: 3}
+  m_NormalMapTexture: {fileID: 2800000, guid: 84b29757ec6309444b7e4d1bf59be285, type: 3}
+  m_MaskMapTexture: {fileID: 2800000, guid: 1e640c9b8a8db9d48987226b021314e4, type: 3}
+  m_TileSize: {x: 10, y: 10}
+  m_TileOffset: {x: 0, y: 0}
+  m_Specular: {r: 0, g: 0, b: 0, a: 0}
+  m_Metallic: 0
+  m_Smoothness: 0
+  m_NormalScale: 2
+  m_DiffuseRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_DiffuseRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_MaskMapRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_MaskMapRemapMax: {x: 1, y: 1, z: 1, w: 0}
+  m_SmoothnessSource: 1
+</file>
+
+<file path="Assets/Materials/Terrain/Terrain/Layers/Pebbles_B.terrainlayer">
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1953259897 &8574412962073106934
+TerrainLayer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Pebbles_B
+  m_DiffuseTexture: {fileID: 2800000, guid: 3db8fb5a3a9711d4082ec27f06827bc5, type: 3}
+  m_NormalMapTexture: {fileID: 2800000, guid: c54f7f2e963d6034593c2472e6c56eac, type: 3}
+  m_MaskMapTexture: {fileID: 2800000, guid: 5829cf11a12ddd947bf57e2e9bb2a290, type: 3}
+  m_TileSize: {x: 20, y: 20}
+  m_TileOffset: {x: 0, y: 0}
+  m_Specular: {r: 0, g: 0, b: 0, a: 0}
+  m_Metallic: 0
+  m_Smoothness: 0
+  m_NormalScale: 1.5
+  m_DiffuseRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_DiffuseRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_MaskMapRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_MaskMapRemapMax: {x: 1, y: 1, z: 1, w: 0.3}
+  m_SmoothnessSource: 1
+</file>
+
+<file path="Assets/Materials/Terrain/Terrain/Layers/Tidal_Pools_B.terrainlayer">
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1953259897 &8574412962073106934
+TerrainLayer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Tidal_Pools_B
+  m_DiffuseTexture: {fileID: 2800000, guid: 3770f238723bb85459dea86f1a34891a, type: 3}
+  m_NormalMapTexture: {fileID: 2800000, guid: eb49bf3e67cbf2f4a8184eec1d38d830, type: 3}
+  m_MaskMapTexture: {fileID: 2800000, guid: a7fae1aa071f5c44bb420d8ed0dcb848, type: 3}
+  m_TileSize: {x: 12.5, y: 12.5}
+  m_TileOffset: {x: 0, y: 0}
+  m_Specular: {r: 0, g: 0, b: 0, a: 0}
+  m_Metallic: 0
+  m_Smoothness: 0
+  m_NormalScale: 1
+  m_DiffuseRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_DiffuseRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_MaskMapRemapMin: {x: 0, y: 0, z: -0.084, w: 0}
+  m_MaskMapRemapMax: {x: 1, y: 1, z: 0.916, w: 0.6118685}
+  m_SmoothnessSource: 1
+</file>
+
+<file path="Assets/Scripts/Enviroment/EnviromentSettings.cs">
+using System;
+using UnityEngine;
+
+public class EnviromentSettings : Singleton<EnviromentSettings>
+{
+    public const float R = 8.314462618f;
+
+    public const float P0 = 101325.0f;
+
+    public float temperture = 15;
+    public static float Temperture => Instance.temperture;
+
+    public const float MolarMassAir = 0.0289647f;
+
+    public Vector3 gravity = new Vector3(0, -9.80665f, 0);
+    public static Vector3 Gravity => Instance.gravity;
+
+    public static float ScaleHeight => 8000;
+
+    public Quaternion windDirection;
+    public static Quaternion WindDirection => Instance.windDirection;
+    public float windSpeed;
+    public static float WindSpeed => Instance.windSpeed;
+
+    public static float GetPressure(float height)
+    {
+        return P0 * Mathf.Exp(-height / ScaleHeight);
+    }
+
+    public static float GetDensity(float height)
+    {
+        return (GetPressure(height) * MolarMassAir) / (R * (Temperture + 273f));
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Input/PointInput.cs">
+using UnityEngine;
+
+/// <summary>
+/// Мусорный класс под небольшую анимацию перемещения
+/// </summary>
+public class PointInput : MonoBehaviour
+{
+    [SerializeField] private ControlledBody controlled;
+    [SerializeField] private Vector3 point;
+    [SerializeField] private float angle;
+
+    public void FixedUpdate()
+    {
+        Vector3 toPoint = point - controlled.transform.position;
+
+        if (toPoint.sqrMagnitude < 0.01f)
+        {
+            controlled.direction = Vector3.zero;
+        }
+        else
+        {
+            float x = toPoint.x;
+            float z = toPoint.z;
+            toPoint.x = z;
+            toPoint.z = x;
+            controlled.direction = Vector3.Lerp(controlled.direction, toPoint.normalized, Time.fixedDeltaTime);
+        }
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Input/WASDInput.cs">
+using System.Collections;
+using UnityEngine;
+
+
+public class WASDInput : MonoBehaviour
+{
+
+}
+</file>
+
+<file path="Assets/Scripts/Input/WorldInput.cs">
+using System.Collections;
+using Unity.Cinemachine;
+using UnityEditor.Experimental.GraphView;
+using UnityEngine;
+
+/// <summary>
+/// Класс обработчик всего инпута
+/// </summary>
+public class WorldInput : MonoBehaviour
+{
+    [SerializeField] private new Camera camera;
+    [SerializeField] private CinemachineCamera[] cameras;
+    [SerializeField] private CinemachineCamera currentCamera;
+
+    public void ChangeCamera(CinemachineCamera camera)
+    {
+        currentCamera.gameObject.SetActive(false);
+        currentCamera = camera;
+        currentCamera.gameObject.SetActive(true);
+    }
+
+    public void OpenFreeCamera()
+    {
+        for(int i = 0; i < cameras.Length; i++)
+        {
+            if(cameras[i].TryGetComponent<FreeCamera>(out FreeCamera camera))
+            {
+                ChangeCamera(cameras[i]);
+                return;
+            }
+        }
+    }
+
+    public void Open3thCamera(ControlledBody body)
+    {
+        for (int i = 0; i < cameras.Length; i++)
+        {
+            if (cameras[i].TryGetComponent<CinemachineThirdPersonFollow>(out CinemachineThirdPersonFollow camera))
+            {
+                ChangeCamera(cameras[i]);
+                return;
+            }
+        }
+    }
+
+    public void EnterControlledBody(ControlledBody body)
+    {
+        controlled = body;
+        predBody = null;
+        Open3thCamera(controlled);
+    }
+
+    public Transform cameraTransform
+    {
+        get
+        {
+            for(int i = 0; i < cameras.Length; i++)
+            {
+                if (cameras[i].enabled && cameras[i].isActiveAndEnabled)
+                {
+                    return cameras[i].transform;
+                }
+            }
+            return null;
+        }
+    }
+
+    public void Update()
+    {
+        ///Обязательный инпут
+        StandartInput();
+
+        if(controlled != null)
+        {
+            controlled.direction = new Vector3(Input.GetAxis("Vertical"), Input.GetAxis("Jump"), Input.GetAxis("Horizontal"));
+            controlled.angle = Input.GetAxis("Rotation");
+        }
+    }
+
+    #region Standart
+    public ControlledBody controlled { get; set; } 
+    private ControlledBody predBody;
+    private float lastClickTime;
+    public void StandartInput()
+    {
+        lastClickTime += Time.unscaledDeltaTime;
+        if (Input.GetKeyDown(KeyCode.P))
+            Time.timeScale = Time.timeScale == 0? 1 : 0;
+        if (controlled == null)
+        {
+            if (MouseRaycast(out Vector3 origin, out RaycastHit hit))
+            {
+                bool isBreak = false;
+                foreach (var body in ControlledBody.bodies)
+                {
+                    var inputRadius = Mathf.Min(0.01f * Vector3.Distance(camera.transform.position, body.transform.position), body.inputRadius);
+                    if (body.inputRadius >= GeometryUtils.GetDistanceToLine(origin, hit.point, body.transform.position))
+                    {
+                        if (body != predBody)
+                        {
+                            predBody?.OnUpAim(this);
+
+                            body.OnDownAim(this);
+                            predBody = body;
+                        }
+                        if (Input.GetMouseButtonDown(0))
+                        {
+                            if (lastClickTime < 0.3f)
+                                body.OnDoubleClick(this);
+                            else
+                                body.OnClick(this);
+                            lastClickTime = 0;
+                        }
+                        isBreak = true;
+                        break;
+                    }
+                }
+                if (predBody != null && isBreak == false)
+                {
+                    predBody.OnUpAim(this);
+                    predBody = null;
+                }
+            }
+        }
+
+        if (Input.GetKeyDown(KeyCode.Tab))
+        {
+            Debug.Log($"{controlled} {predBody}");
+            if (controlled == null && predBody != null)
+                EnterControlledBody(predBody);
+            else if (controlled != null)
+                OpenFreeCamera();
+        }
+    }
+    #endregion
+
+    public bool MouseRaycast(out Vector3 origin,out RaycastHit hit, float maxDistance = 1000)
+    {
+        Ray ray = camera.ScreenPointToRay(Input.mousePosition);
+        origin = ray.origin;
+        return Physics.Raycast(ray, out hit, maxDistance);
+    }
+
+    [System.Serializable]
+    public enum InputType
+    {
+        WASD, Mission
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Objects/Drones/Quadcopter.cs">
+using System.Collections.Generic;
+using System.IO;
+using TriInspector;
+using UnityEditor;
+using UnityEngine;
+using static UnityEditor.IMGUI.Controls.CapsuleBoundsHandle;
+
+public class Quadcopter : ControlledBody
+{
+    [SerializeField, Group("Main"), Tab("Quadcopter")] protected CubeMatrix<Motor> motors;
+    [ShowInInspector, Group("Main"), Tab("Quadcopter"), ReadOnly] protected Matrix2x2 movement;
+    [SerializeField, Group("Main"), Tab("Quadcopter")] private Vector3 forwardAxis = Vector3.forward;
+    [SerializeField, Group("Main"), Tab("Quadcopter")] private Vector3 rightAxis = Vector3.right;
+    [SerializeField] private float maxAcceleration = 8f;
+
+    // PID регуляторы для высоты и рыскания (остаются)
+    [field: SerializeField, Group("Main"), Tab("PID")] public PIDController altitudePID { get; private set; }
+    [field: SerializeField, Group("Main"), Tab("PID")] public PIDController yawPID { get; private set; }
+
+    [field: SerializeField, Group("Main"), Tab("PID")] public PIDController velPitchPID { get; private set; }
+    [field: SerializeField, Group("Main"), Tab("PID")] public PIDController velRollPID { get; private set; }
+    [field: SerializeField, Group("Main"), Tab("Quadcopter")] public float maxVelocity { get; private set; } = 1;
+    [field: ShowInInspector, ReadOnly, Group("Main"), Tab("Quadcopter")] private float currentMaxVelocity;
+    [field: SerializeField, Group("Main"), Tab("Quadcopter")] public float maxAngle { get; private set; } = 30f;
+    [field: SerializeField, Group("Main"), Tab("Quadcopter")] public float correctionFactor { get; private set; } = 1f;
+    [field: SerializeField, Group("Main"), Tab("Quadcopter")] public float damping { get; private set; } = 0.1f;
+    protected override void OnEnable()
+    {
+        base.OnEnable();
+        targetPosition = transform.position;
+    }
+    private Vector3 upAxis => Vector3.Cross(forwardAxis, rightAxis).normalized;
+    public float throttle, pitchCorrection, rollCorrection, yawCorrection;
+
+
+    protected override void FixedUpdate()
+    {
+        base.FixedUpdate();
+
+        currentMaxVelocity = Mathf.Lerp(currentMaxVelocity, direction.magnitude * maxVelocity, Time.fixedDeltaTime);
+        currentMaxVelocity = Mathf.Clamp(currentMaxVelocity, 1, maxVelocity);
+        UpdateMovement(direction * currentMaxVelocity, angle);
+        // Применяем нагрузку к моторам
+        for (int x = 0; x < 2; x++)
+            for (int y = 0; y < 2; y++)
+                motors[x, y].Workload = movement[x, y];
+    }
+
+    public void TestMotors(float throttle, float pitchCorrection, float rollCorrection, float yawCorrection)
+    {
+        movement[0, 0] = throttle + pitchCorrection + rollCorrection - yawCorrection; // левый передний
+        movement[1, 0] = throttle + pitchCorrection - rollCorrection + yawCorrection; // правый передний
+        movement[0, 1] = throttle - pitchCorrection + rollCorrection + yawCorrection; // левый задний
+        movement[1, 1] = throttle - pitchCorrection - rollCorrection - yawCorrection; // правый задний
+    }
+    public Vector3 targetPosition { get; set; }
+    public float targetYaw { get; set; }
+
+    /// <summary>
+    /// Вычисляет нагрузку на моторы для достижения желаемого движения.
+    /// </summary>
+    /// <param name="direction">Целевая линейная скорость в мировых координатах.</param>
+    /// <param name="angle">Целевой угол рысканья (в градусах).</param>
+    private void UpdateMovement(Vector3 direction, float angle)
+    {
+        float dt = Time.fixedDeltaTime;
+        targetPosition += direction * dt;
+        targetYaw += angle;
+        // --- Текущее состояние ---
+        Vector3 currentPos = transform.position;
+        float currentYaw = transform.eulerAngles.y;
+        Vector3 velocity = linearVelocity;       // мировая линейная скорость
+        Vector3 angularVel = angularVelocity;    // мировая угловая скорость
+
+        // --- Ошибки ---
+        Vector3 errorPos = targetPosition - currentPos;
+        float errorYaw = Mathf.DeltaAngle(currentYaw, targetYaw);
+
+        // Локальные оси дрона (преобразуем мировую скорость в локальную)
+        Vector3 localVelocity = transform.InverseTransformDirection(velocity);
+        float forwardSpeed = Vector3.Dot(localVelocity, forwardAxis);
+        float rightSpeed = Vector3.Dot(localVelocity, rightAxis);
+        float upSpeed = velocity.y; // вертикальная скорость остаётся глобальной (если ось Y – вверх)
+
+        // Локальная ошибка позиции
+        Vector3 localErrorPos = transform.InverseTransformDirection(errorPos);
+        float errorForward = Vector3.Dot(localErrorPos, forwardAxis);
+        float errorRight = Vector3.Dot(localErrorPos, rightAxis);
+        float errorHeight = errorPos.y;
+
+        // Угловые скорости в локальных осях
+        Vector3 localAngularVel = transform.InverseTransformDirection(angularVel);
+        float angularPitch = Vector3.Dot(localAngularVel, rightAxis);
+        float angularRoll = Vector3.Dot(localAngularVel, forwardAxis);
+        float angularYaw = Vector3.Dot(localAngularVel, upAxis);
+
+        // Управление высотой
+        throttle = altitudePID.Update(errorHeight, dt) - upSpeed * damping;
+        throttle = Mathf.Clamp(throttle, 0f, 1f);
+        // Внешний контур по позиции (Пока что удален, я типо хз возможно будем его использовать в автоРежиме)
+        // Внутренний контур: ошибка скорости -> желаемый угол наклона
+        float errorForwardSpeed = direction.x - forwardSpeed;
+        float errorRightSpeed = direction.z - rightSpeed;
+
+        float desiredPitch = velPitchPID.Update(errorForwardSpeed, dt);
+        float desiredRoll = velRollPID.Update(errorRightSpeed, dt);
+
+        // Ограничение углов
+        desiredPitch = Mathf.Clamp(desiredPitch, -maxAngle, maxAngle);
+        desiredRoll = Mathf.Clamp(desiredRoll, -maxAngle, maxAngle);
+
+        // Управление рысканием
+        yawCorrection = -yawPID.Update(errorYaw, dt) * correctionFactor + angularYaw * damping;
+        yawCorrection = Mathf.Clamp(yawCorrection, -1f, 1f);
+
+        // Преобразование углов в коррекции моторов
+        pitchCorrection = desiredPitch * correctionFactor - angularPitch * damping;
+        rollCorrection = desiredRoll * correctionFactor + angularRoll * damping;
+
+        // --- Миксер X-конфигурации ---
+        movement[0, 0] = throttle + pitchCorrection + rollCorrection - yawCorrection; // левый передний
+        movement[1, 0] = throttle + pitchCorrection - rollCorrection + yawCorrection; // правый передний
+        movement[0, 1] = throttle - pitchCorrection + rollCorrection + yawCorrection; // левый задний
+        movement[1, 1] = throttle - pitchCorrection - rollCorrection - yawCorrection; // правый задний
+
+        movement.Clamp01();
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Objects/Modules/Connection/ConsistentConnection.cs">
+using System.Collections;
+using System.Collections.Generic;
+using TriInspector;
+using UnityEngine;
+using static UnityEngine.Rendering.DebugUI;
+
+
+public class ConsistentConnection : ControlledBodyModule, IConnection
+{
+    public override Type type => Type.Сonverter;
+
+    [ShowInInspector][ReadOnly] private ControlledBodyModule[] modules;
+
+    public override float maxAmperage
+    {
+        get
+        {
+            return maxVoltage / resistance;
+        }
+    }
+    [HideInInspector] public override float maxVoltage
+    {
+        get
+        {
+            float v = 0;
+            for(int i = 0; i < modules.Length; i++) 
+                v += modules[i].maxVoltage;
+            return v;
+        }
+    }
+    private float m_resistance;
+    public override float resistance
+    {
+        get
+        {
+            return m_resistance;
+        }
+        protected set
+        {
+            m_resistance = value;
+        }
+    }
+    public override float currentAmperage 
+    {   
+        get 
+        {
+            float I = 0;
+            for (int i = 0; i < modules.Length; i++)
+                I += modules[i].currentAmperage;
+            return I;
+        }
+        set
+        {
+            var c = 0f;
+            if (needAmperage == 0)
+                c = 0f;
+            else
+                c = value / needAmperage;
+            for (int i = 0; i < modules.Length; i++)
+            {
+                modules[i].currentAmperage = c * modules[i].needAmperage;
+            }
+        } 
+    }
+    public override float currentVoltage
+    {
+        get
+        {
+            var v = 0f;
+            for (int i = 0; i < modules.Length; i++)
+                v += modules[i].currentVoltage;
+            return v / modules.Length;
+        }
+        set
+        {
+            var v = value;
+            var rv = 0f;
+            for(int i = 0; i < modules.Length;i++)
+            {
+                rv += modules[i].maxVoltage;
+            }
+            float c = Mathf.Clamp01(rv / v);
+            for(int i = 0;i < modules.Length;i++)
+            {
+                modules[i].currentVoltage = c * modules[i].needVoltage;
+            }
+        }
+    }
+    public override float needAmperage
+    {
+        get
+        {
+            float I = 0;
+            for (int i = 0; i < modules.Length; i++)
+                I += modules[i].needAmperage;
+            return I;
+        }
+        set
+        {
+            for (int i = 0; i < modules.Length; i++)
+                modules[i].needAmperage = value;
+        }
+    }
+    public override float needVoltage
+    {
+        get
+        {
+            var v = 0f;
+            for (int i = 0; i < modules.Length; i++)
+                v += modules[i].needVoltage;
+            return v / modules.Length;
+        }
+    }
+    public override void OnStart(ControlledBody body)
+    {
+        base.OnStart(body);
+        modules = GetModules(transform).ToArray();
+
+        for (int i = 0; i < modules.Length; i++)
+            maxVoltage += modules[i].maxVoltage;
+        for (int i = 0; i < modules.Length; i++)
+            resistance += modules[i].resistance;
+        maxAmperage = maxVoltage / resistance;
+
+        for(int i = 0; i< modules.Length;i++)
+            modules[i].OnStart(body);
+    }
+    public override void OnShutdown(ControlledBody body)
+    {
+        base.OnShutdown(body);
+        for (int i = 0; i < modules.Length; i++)
+            modules[i].OnShutdown(body);
+    }
+    public override void OnUpdate(ControlledBody body)
+    {
+        base.OnUpdate(body);
+        for (int i = 0; i < modules.Length; i++)
+            modules[i].OnUpdate(body);
+    }
+
+
+    private List<ControlledBodyModule> GetModules(Transform root)
+    {
+        var result = new List<ControlledBodyModule>();
+        if (root == null)
+            return result;
+
+        // Используем очередь для обхода в ширину (итеративный подход, чтобы избежать глубокой рекурсии)
+        var queue = new Queue<Transform>();
+        for(int i = 0; i < root.childCount;i++)
+            queue.Enqueue(root.GetChild(i));
+
+        while (queue.Count > 0)
+        {
+            Transform current = queue.Dequeue();
+            ControlledBodyModule component = current.GetComponent<ControlledBodyModule>();
+            if (component != null)
+                result.Add(component);
+
+            if (current.GetComponent<IConnection>() == null)
+            {
+                foreach (Transform child in current)
+                {
+                    queue.Enqueue(child);
+                }
+            }
+        }
+
+        return result;
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Objects/Modules/Connection/IConnection.cs">
+/// <summary>
+/// Характеризует тип соединения
+/// </summary>
+public interface IConnection
+{
+
+}
+</file>
+
+<file path="Assets/Scripts/Objects/Modules/Motors/Motor.cs">
+using System.Collections;
+using TriInspector;
+using UnityEngine;
+
+/// <summary>
+/// Абстрактная реализация любого мотора для проекта
+/// </summary>
+public class Motor : ControlledBodyModule
+{
+    [SerializeField] private float MaxRPM;
+    /// <summary>
+    /// Величина от 0 до 1, где 0 - не работает, 1 - максимальная возможная нагрузка
+    /// </summary>
+    public float Workload
+    {
+        get
+        {
+            return RPM / MaxRPM;
+        }
+        set
+        {
+            needAmperage = Mathf.Lerp(0, maxAmperage, value);
+        }
+    }
+    public float RPM
+    {
+        get
+        {
+            if (Mathf.Abs(currentAmperage - needAmperage) < (maxAmperage * 0.2f))
+                return MaxRPM * (needAmperage / maxAmperage);
+            return MaxRPM * (currentAmperage / maxAmperage);
+        }
+    }
+    public override float needAmperage { get; set; }
+    public override Type type => Type.Сonverter;
+}
+</file>
+
+<file path="Assets/Scripts/Objects/Modules/Motors/WingMotor.cs">
+using System.Collections;
+using TriInspector;
+using UnityEngine;
+
+[RequireComponent(typeof(Wing))]
+public class WingMotor : Motor
+{
+    [RequiredGet][SerializeField] private Wing wing;
+
+    public override void OnUpdate(ControlledBody body)
+    {
+        base.OnUpdate(body);
+
+        wing.frequency = RPM / 60;
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Objects/Modules/Battery.cs">
+using System.Collections;
+using TriInspector;
+using UnityEngine;
+
+
+public class Battery : ControlledBodyModule
+{
+    [InfoBox("Минимальный вольтаж при котором батарея считается разраженной")]
+    [SerializeField] private float minVoltage;
+    [InfoBox("ёмкость батарейки в А/ч")]
+    [SerializeField] private float maxCapacity;
+    [InfoBox("Внутреннее сопротивление батарейки")]
+    [field:SerializeField] public override float resistance { get; protected set; }
+    [ShowInInspector, ReadOnly] public override float currentVoltage
+    {
+        get 
+        {
+            if (currentCapacity > 0)
+            {
+                return minVoltage + ((maxVoltage - minVoltage) * (currentCapacity / maxCapacity));
+            }   
+            else
+            {
+                return 0;
+            }
+        }
+    }
+    [field: SerializeField] public float currentCapacity { get; protected set; }
+    public override void OnStart(ControlledBody body)
+    {
+        base.OnStart(body);
+        currentCapacity = maxCapacity;
+    }
+    public override void OnUpdate(ControlledBody body)
+    {
+        base.OnUpdate(body);
+
+        currentCapacity -= currentAmperage * (Time.deltaTime/3600);
+    }
+
+    public override Type type => Type.Producer;
+}
+</file>
+
+<file path="Assets/Scripts/Objects/Modules/ControlledBodyModule.cs">
+using System.Collections;
+using TriInspector;
+using UnityEngine;
+
+/// <summary>
+/// Модуль контролированного тела,
+/// Этот обьект может обладать достаточно разнообразной функциональностью,
+/// Все модули потребляют либо предоставляют энегрию
+/// </summary>
+public abstract class ControlledBodyModule : MonoBehaviour
+{
+    /// <summary>
+    /// Максимальная cила тока
+    /// </summary>
+    [field: SerializeField] public virtual float maxAmperage {  get; protected set; }
+    /// <summary>
+    /// Максимальное напряжение
+    /// </summary>
+    [field: SerializeField] public virtual float maxVoltage { get; protected set; }
+    public abstract Type type { get; }
+    [ReadOnly][ShowInInspector]public virtual float needAmperage
+    {
+        get
+        {
+            return maxAmperage;
+        }
+        set { }
+    }
+    [ReadOnly][ShowInInspector]public virtual float needVoltage
+    {
+        get
+        {
+            return needAmperage * resistance;
+        }
+        protected set { }
+    }
+    [ReadOnly][ShowInInspector]public virtual float currentAmperage { get; set; }
+    [ReadOnly][ShowInInspector]public virtual float currentVoltage { get; set; }
+    /// <summary>
+    /// Сопротивление это стандартная величина, 
+    /// на нее влияют только максимальные параметры, 
+    /// т.к сопротивление в цепи у прибора никогда не меняется
+    /// </summary>
+    public virtual float resistance
+    {
+        get
+        {
+            return maxVoltage / maxAmperage;
+        }
+        protected set
+        {
+
+        }
+    }
+    public virtual void OnStart(ControlledBody body) { }
+    public virtual void OnUpdate(ControlledBody body) { }
+    public virtual void OnShutdown(ControlledBody body) { }
+
+    public enum Type
+    {
+        /// <summary>
+        /// Все что потребляет ток
+        /// </summary>
+        Сonverter,
+        /// <summary>
+        /// Все что выводит ток в сеть
+        /// </summary>
+        Producer
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Objects/Modules/DataModule.cs">
+using System.Collections;
+using TriInspector;
+using UnityEngine;
+
+
+public abstract class DataModule<T> : ControlledBodyModule where T : struct
+{
+    [ReadOnly][ShowInInspector] public T data;
+    public override Type type => Type.Сonverter;
+    public T GetData()
+    {
+        return data;
+    }
+    public override void OnUpdate(ControlledBody body)
+    {
+        base.OnUpdate(body);
+        data = getData(body);
+    }
+    protected abstract T getData(ControlledBody body);
+}
+</file>
+
+<file path="Assets/Scripts/Objects/Modules/PIDcontroller.cs">
+using System;
+using System.Collections;
+using TriInspector;
+using UnityEngine;
+
+[Serializable]
+[DeclareTabGroup("Main")]
+public class PIDController
+{
+    [field: SerializeField, Group("Main"), Tab("Const")] public float kp { get;private set; }
+    [field: SerializeField, Group("Main"), Tab("Const")] public float ki { get; private set; }
+    [field: SerializeField, Group("Main"), Tab("Const")] public float kd { get; private set; }
+    [field: SerializeField, Group("Main"), Tab("Realtime"), ReadOnly] public float integral { get; private set; }
+    [field: SerializeField, Group("Main"), Tab("Realtime"), ReadOnly] public float prevError { get; set; }
+    public PIDController(float kp, float ki, float kd)
+    {
+        this.kp = kp;
+        this.ki = ki;
+        this.kd = kd;
+        integral = 0f;
+        prevError = 0f;
+    }
+    public float output { get; private set; }
+    public float Update(float error, float dt)
+    {
+        if (dt == 0)
+            return 0;
+        integral += error * dt;
+        float derivative = (error - prevError) / dt;
+        output = kp * error + ki * integral + kd * derivative;
+        prevError = error;
+        return output;
+    }
+
+    public float Calc(float current, float target) => Update(target - current, Time.deltaTime);
+
+    public void Reset()
+    {
+        integral = 0f;
+        prevError = 0f;
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Objects/Modules/PIDVector.cs">
+using System;
+using System.Collections;
+using TriInspector;
+using UnityEngine;
+
+[Serializable]
+[DeclareTabGroup("Main")]
+public class PIDVector
+{
+    [SerializeField, Group("Main"), Tab("X")] private PIDController x;
+    [SerializeField, Group("Main"), Tab("Y")] private PIDController y;
+    [SerializeField, Group("Main"), Tab("Z")] private PIDController z;
+    [ShowInInspector, ReadOnly] public Vector3 integral => new Vector3(x.integral, y.integral, z.integral);
+    [ShowInInspector, ReadOnly] public Vector3 error => new Vector3(x.prevError, y.prevError, z.prevError);
+
+
+
+    public PIDVector(PIDController x, PIDController y, PIDController z)
+    {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+    }
+
+    public Vector3 Update(Vector3 error, float dt)
+    {
+        return new Vector3(x.Update(error.x, dt), y.Update(error.y, dt), z.Update(error.z, dt));
+    }
+    public void Reset()
+    {
+        x.Reset(); y.Reset(); z.Reset();
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Objects/ControlledBody.cs">
+using System.Collections.Generic;
+using TriInspector;
+using UnityEngine;
+/// <summary>
+/// Управляемое тело, это любое тело которым может управлять игрок,
+/// В нашей симуляции под такими телами подразумеваются обычно квадрокоптеры и (возможно) самолеты,
+/// Так же контроллируемое тело само является контроллером включающих его модулей
+/// </summary>
+public abstract class ControlledBody : Body
+{
+    [InfoBox("Радиус от которого будет действовать WorldInput при неполном наведении")]
+    [ShowInInspector, Group("Main"), Tab("Controlled")] public float inputRadius { get; protected set; } = 2;
+    [ShowInInspector, Group("Main"), Tab("Controlled")] public Vector3 direction { get; set; }
+    [ShowInInspector, Group("Main"), Tab("Controlled")] public float angle { get; set;  }
+    public static List<ControlledBody> bodies { get; protected set; } = new List<ControlledBody>();
+
+    protected override void OnEnable()
+    {
+        base.OnEnable();
+        bodies.Add(this);
+        CollectModules();
+        StartModules();
+    }
+    protected override void OnDisable()
+    {
+        base.OnDisable();
+        bodies.Remove(this);
+        ShutdownModules();
+    }
+
+    protected override void FixedUpdate()
+    {
+        base.FixedUpdate();
+        UpdateModules();
+    }
+
+    #region Modules
+    [ShowInInspector, ReadOnly, Group("Main"), Tab("Controlled")] private ControlledBodyModule[] СonvertersModules;
+    [ShowInInspector, ReadOnly, Group("Main"), Tab("Controlled")] private ControlledBodyModule[] ProducersModules;
+
+    public void CollectModules()
+    {
+        List<ControlledBodyModule> converters = new List<ControlledBodyModule>();
+        List<ControlledBodyModule> producers = new List<ControlledBodyModule>();
+
+        var modules = GetModules(transform);
+
+        for (int i = 0; i < modules.Count;i++)
+        {
+            switch(modules[i].type)
+            {
+                case ControlledBodyModule.Type.Сonverter:
+                    converters.Add(modules[i]);
+                    break;
+                case ControlledBodyModule.Type.Producer:
+                    producers.Add(modules[i]);
+                    break;
+            }
+        }
+
+        СonvertersModules = converters.ToArray();
+        ProducersModules = producers.ToArray();
+    }
+    private List<ControlledBodyModule> GetModules(Transform root)
+    {
+        var result = new List<ControlledBodyModule>();
+        if (root == null)
+            return result;
+
+        // Используем очередь для обхода в ширину (итеративный подход, чтобы избежать глубокой рекурсии)
+        var queue = new Queue<Transform>();
+        queue.Enqueue(root);
+
+        while (queue.Count > 0)
+        {
+            Transform current = queue.Dequeue();
+            ControlledBodyModule component = current.GetComponent<ControlledBodyModule>();
+            if (component != null)
+                result.Add(component);
+            if (current.GetComponent<IConnection>() == null)
+            {
+                foreach (Transform child in current)
+                {
+                    queue.Enqueue(child);
+                }
+            }
+        }
+
+        return result;
+    }
+    public void StartModules()
+    {
+        for(int i = 0;i < СonvertersModules.Length;i++)
+        {
+            СonvertersModules[i].OnStart(this);
+        }
+        for (int i = 0; i < ProducersModules.Length; i++)
+        {
+            ProducersModules[i].OnStart(this);
+        }
+    }
+
+    public void ShutdownModules()
+    {
+        for (int i = 0; i < СonvertersModules.Length; i++)
+        {
+            СonvertersModules[i].OnShutdown(this);
+        }
+        for (int i = 0; i < ProducersModules.Length; i++)
+        {
+            ProducersModules[i].OnShutdown(this);
+        }
+    }
+
+    public void UpdateModules()
+    {
+        //Clear
+        var Vbat = 0f;
+        var Ibat = 0f;
+        var Rbat = 0f;
+        ///Все батарейки считаются парарельно соединенными
+        for (int i = 0; i < ProducersModules.Length; i++)
+        {
+            Vbat += ProducersModules[i].currentVoltage;
+            Ibat += ProducersModules[i].currentAmperage;
+            Rbat += (1 / ProducersModules[i].resistance);
+        }
+        Rbat = 1 / Rbat;
+
+        var Ic = 0f;
+        var Rc = 0f;
+        ///Все элементы цепи так же парарельно соединены
+        ///
+        ///Correction
+        for (int i = 0; i < СonvertersModules.Length; i++)
+        {
+            ///если внутренние сопротивление слишком мало срабатывает защита и ток на цепь не подается 
+            if (СonvertersModules[i].resistance > 0.5f)
+            {
+                if (СonvertersModules[i].needVoltage <= Vbat)
+                {
+                    СonvertersModules[i].currentAmperage = СonvertersModules[i].needAmperage;
+                    СonvertersModules[i].currentVoltage = СonvertersModules[i].needVoltage;
+                    Rc += (1 / СonvertersModules[i].resistance);
+                    Ic += СonvertersModules[i].currentAmperage;
+                }
+                else
+                {
+                    СonvertersModules[i].currentVoltage = Vbat;
+                    СonvertersModules[i].currentAmperage = Vbat / СonvertersModules[i].resistance;
+                    Rc += (1 / СonvertersModules[i].resistance);
+                    Ic += СonvertersModules[i].currentAmperage;
+                }
+            }
+        }
+        Rc = 1 / Rc;
+
+        for (int i = 0; i < ProducersModules.Length; i++)
+        {
+            ProducersModules[i].currentAmperage = Ic / ProducersModules.Length;
+        }
+        for (int i = 0; i < СonvertersModules.Length; i++)
+        {
+            СonvertersModules[i].OnUpdate(this);
+        }
+        for (int i = 0; i < ProducersModules.Length; i++)
+        {
+            ProducersModules[i].OnUpdate(this);
+        }
+    }
+
+    #endregion
+
+    #region Input
+    public virtual void OnClick(WorldInput input)
+    {
+
+    }
+
+    public virtual void OnDoubleClick(WorldInput input)
+    {
+        var cTransform = input.cameraTransform;
+        var dist = Vector3.Distance(cTransform.position, transform.position);
+        if (dist < 2 || dist > 5)
+        {
+            if (cTransform.TryGetComponent(out IMoveTo moveTo))
+            {
+                moveTo.MoveTo((cTransform.position - transform.position).normalized * Mathf.Min(Mathf.Max(2, Vector3.Distance(cTransform.position, transform.position)), 5));
+            }
+        }
+    }
+
+    public virtual void OnDownAim(WorldInput input)
+    {
+        gameObject.layer = 3;
+    }
+
+    public virtual void OnUpAim(WorldInput input)
+    {
+        gameObject.layer = 0;
+    }
+    #endregion
+}
+</file>
+
+<file path="Assets/Scripts/Other/Camera/CinemachineRotation.cs">
+using System.Collections;
+using Unity.Cinemachine;
+using UnityEngine;
+
+
+/// <summary>
+/// This is a CinemachineComponent in the Aim section of the component pipeline.
+/// Its job is to match the orientation of the Follow target.
+/// </summary>
+[SaveDuringPlay]
+[DisallowMultipleComponent]
+[CameraPipeline(CinemachineCore.Stage.Aim)]
+[RequiredTarget(RequiredTargetAttribute.RequiredTargets.Tracking)]
+public class CinemachineRotation : CinemachineComponentBase
+{
+    /// <summary>
+    /// How much time it takes for the aim to catch up to the target's rotation
+    /// </summary>
+    [Tooltip("How much time it takes for the aim to catch up to the target's rotation")]
+    public float Damping = 0;
+
+    Quaternion m_PreviousReferenceOrientation = Quaternion.identity;
+
+    /// <summary>True if component is enabled and has a Follow target defined</summary>
+    public override bool IsValid { get => enabled && FollowTarget != null; }
+
+    /// <summary>Get the Cinemachine Pipeline stage that this component implements.
+    /// Always returns the Aim stage</summary>
+    public override CinemachineCore.Stage Stage { get => CinemachineCore.Stage.Aim; }
+
+    /// <summary>
+    /// Report maximum damping time needed for this component.
+    /// </summary>
+    /// <returns>Highest damping setting in this component</returns>
+    public override float GetMaxDampTime() => Damping;
+
+    /// <summary>Orients the camera to match the Follow target's orientation</summary>
+    /// <param name="curState">The current camera state</param>
+    /// <param name="deltaTime">Not used.</param>
+    public override void MutateCameraState(ref CameraState curState, float deltaTime)
+    {
+        if (!IsValid)
+            return;
+
+        Quaternion dampedOrientation = FollowTargetRotation;
+        if (deltaTime >= 0)
+        {
+            float t = VirtualCamera.DetachedFollowTargetDamp(1, Damping, deltaTime);
+            dampedOrientation = Quaternion.Slerp(
+                m_PreviousReferenceOrientation, FollowTargetRotation, t);
+        }
+        m_PreviousReferenceOrientation = dampedOrientation;
+        curState.RawOrientation = dampedOrientation;
+        curState.ReferenceUp = dampedOrientation * Vector3.up;
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Other/Camera/FreeCamera.cs">
+using UnityEngine;
+
+public class FreeCamera : MonoBehaviour,IMoveTo
+{
+    [Header("Movement Settings")]
+    [SerializeField] private float panSpeed = 20f;
+    [SerializeField] private float orbitSpeed = 5f;
+    [SerializeField] private float zoomSpeed = 30f;
+    [SerializeField] private float shiftMultiplier = 2f;
+
+    private float yaw = 0f;
+    private float pitch = 0f;
+
+    // Поля для плавного перемещения
+    private bool isMoving = false;
+    private Vector3 targetPosition;
+    private Quaternion targetRotation;
+    private float moveDuration;
+    private float moveTimer;
+    private Vector3 startPosition;
+    private Quaternion startRotation;
+
+    void Start()
+    {
+        Vector3 angles = transform.eulerAngles;
+        yaw = angles.y;
+        pitch = angles.x;
+    }
+
+    void Update()
+    {
+        if (gameObject.activeSelf == false)
+            return;
+
+        // Если камера перемещается плавно — обновляем интерполяцию и не обрабатываем ввод
+        if (isMoving)
+        {
+            moveTimer += Time.unscaledDeltaTime;
+            float t = Mathf.Clamp01(moveTimer / moveDuration);
+
+            transform.position = Vector3.Lerp(startPosition, targetPosition, t);
+            transform.rotation = Quaternion.Slerp(startRotation, targetRotation, t);
+
+            if (t >= 1f)
+            {
+                isMoving = false;
+                Vector3 finalAngles = targetRotation.eulerAngles;
+                yaw = finalAngles.y;
+                pitch = finalAngles.x;
+            }
+            return;
+        }
+
+        float speedFactor = Input.GetKey(KeyCode.LeftShift) ? shiftMultiplier : 1f;
+
+        if (Input.GetMouseButton(2))
+        {
+            float deltaX = Input.GetAxis("Mouse X");
+            float deltaY = Input.GetAxis("Mouse Y");
+
+            Vector3 right = transform.right;
+            Vector3 up = transform.up;
+
+            Vector3 panDelta = (right * -deltaX + up * -deltaY) * panSpeed * speedFactor * Time.unscaledDeltaTime;
+            transform.position += panDelta;
+        }
+
+        if (Input.GetMouseButton(1))
+        {
+            float deltaX = Input.GetAxis("Mouse X");
+            float deltaY = Input.GetAxis("Mouse Y");
+
+            yaw += deltaX * orbitSpeed;
+            pitch -= deltaY * orbitSpeed;
+
+            transform.rotation = Quaternion.Euler(pitch, yaw, 0f);
+        }
+
+        float scroll = Input.GetAxis("Mouse ScrollWheel");
+        if (Mathf.Abs(scroll) > 0.01f)
+        {
+            Vector3 zoomDelta = transform.forward * scroll * zoomSpeed * speedFactor * Time.unscaledDeltaTime;
+            transform.position += zoomDelta;
+        }
+    }
+
+    /// <summary>
+    /// Плавно перемещает камеру в заданную позицию и поворот за указанное время.
+    /// Во время перемещения обычное управление блокируется.
+    /// </summary>
+    /// <param name="targetPos">Целевая позиция</param>
+    /// <param name="targetRot">Целевой поворот</param>
+    /// <param name="duration">Длительность анимации в секундах</param>
+    public void SmoothMoveTo(Vector3 targetPos, Quaternion targetRot, float duration)
+    {
+        // Прерываем текущее перемещение, если оно было
+        isMoving = true;
+        targetPosition = targetPos;
+        targetRotation = targetRot;
+        moveDuration = Mathf.Max(duration, 0.01f); // Защита от нулевой длительности
+        moveTimer = 0f;
+        startPosition = transform.position;
+        startRotation = transform.rotation;
+    }
+
+    public void MoveAndRotateTo(Vector3 position, Quaternion rotation) => SmoothMoveTo(position, rotation, 0.5f);
+}
+</file>
+
+<file path="Assets/Scripts/Other/Extension/E_Array.cs">
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using System.Linq;
+public static class E_Array
+{
+    public static T GetRandomItem<T>(this T[] array)
+    {
+        if (array.Length == 0)
+            return default;
+        return array[Random.Range(0, array.Length)];
+    }
+    public static T GetRandomItem<T>(this IList<T> array)
+    {
+        return array[Random.Range(0, array.Count)];
+    }
+    public static int GetRandomIndex<T>(this T[] array)
+    {
+        return Random.Range(0, array.Length);
+    }
+    public static int GetRandomIndex<T, Y>(this Dictionary<T, Y>.ValueCollection array)
+    {
+        return Random.Range(0, array.Count);
+    }
+    public static T GetKey<T, Y>(this Dictionary<T, Y> _dict, Y value)
+        where T : class
+        where Y : class
+    {
+        var dict = _dict.ToArray();
+        for (int i = 0; i < dict.Length; i++)
+        {
+            if (dict[i].Value == value)
+            {
+                return dict[i].Key;
+            }
+        }
+        return default;
+    }
+    public static int GetIndexArray(this System.Array array, object item)
+    {
+        return array.ToListObject<object>().GetIndex(item);
+    }
+    public static int GetIndexArray<T>(this System.Array array, T item) where T : System.IEquatable<T>
+    {
+        return array.ToListObject<T>().GetIndexEquals(item);
+    }
+    public static List<T> ToListObject<T>(this System.Array array)
+    {
+        var list = new List<T>();
+        for (int i = 0; i < array.Length; i++)
+        {
+            list.Add((T)(array.GetValue(i)));
+        }
+        return list;
+    }
+    public static int GetIndexEquals<T>(this IList<T> array, T item) where T : System.IEquatable<T>
+    {
+        for (int i = 0; i < array.Count; i++)
+        {
+            if (array[i].Equals(item))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+    public static int GetIndex<T>(this IList<T> array, T item) where T : class
+    {
+        for (int i = 0; i < array.Count; i++)
+        {
+            if (array[i] == item)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+    public static string WordByIndex(this string text, int index)
+    {
+        int start = index;
+        int end = index;
+
+        while (start >= 1 && char.IsLetterOrDigit(text[start - 1]))
+        {
+            start--;
+        }
+        while (end < text.Length && char.IsLetterOrDigit(text[end]))
+        {
+            end++;
+        }
+        return text.Substring(start, end - start);
+    }
+    public static T[] Add<T>(this T[] array, T item)
+    {
+        if (array == null)
+            return new T[1] { item };
+        var list = new List<T>(array);
+        list.Add(item);
+        return list.ToArray();
+    }
+    public static T[] Add<T>(this T[] array, T[] item)
+    {
+        if (array == null)
+            return item;
+        var list = new List<T>(array);
+        list.AddRange(item);
+        return list.ToArray();
+    }
+    public static T[] Remove<T>(this T[] array, T item)
+    {
+        if (array == null)
+            return null;
+        var list = new List<T>(array);
+        list.Remove(item);
+        return list.ToArray();
+    }
+    public static bool Equally<T>(this T[] array, T[] item) where T : class
+    {
+        if (array.Length != item.Length)
+        {
+            return false;
+        }
+        for (int i = 0; i < array.Length; i++)
+            if (array[i] != item[i])
+                return false;
+        return true;
+    }
+    public static string ToStringList<T>(this IList<T> ts)
+    {
+        if (ts == null)
+            return "null";
+        string item = $"Count: {ts.Count} ";
+        item += "{ ";
+        for (ushort i = 0; i < ts.Count; i++)
+        {
+            item += $" {ts[i]}\n";
+        }
+        item += " }";
+        return item;
+    }
+    public static string ToStringList<T>(this IEnumerable<T> ts)
+    {
+        return ToStringList(ts.ToArray());
+    }
+    public static string ToStringDictionary<T, K>(this Dictionary<T, K> ts)
+    {
+        if (ts == null)
+            return "null";
+        string item = $"Count: {ts.Count} ";
+        item += "{ ";
+        for (ushort i = 0; i < ts.Count; i++)
+        {
+            item += $" {ts.Keys.ElementAt(i)}:{ts.Values.ElementAt(i)}\n";
+        }
+        item += " }";
+        return item;
+    }
+    public static string ToStringList<T>(this T[,] ts)
+    {
+        if (ts == null)
+            return "null";
+        string item = $"Count: {ts.Length} ";
+        item += "{\n";
+        for (int x = 0; x < ts.GetLength(0); x++)
+        {
+            for (int y = 0; y < ts.GetLength(1); y++)
+            {
+                item += $" {ts[x, y]}";
+            }
+            item += "\n";
+        }
+        item += " }";
+        return item;
+    }
+    public static string ToStringRayList(this IList<RaycastHit2D> ts)
+    {
+        if (ts == null)
+            return "null";
+        string item = $"Count: {ts.Count} ";
+        item += "{ ";
+        for (ushort i = 0; i < ts.Count; i++)
+        {
+            item += ts[i].ToStringRay();
+        }
+        item += " }";
+        return item;
+    }
+    public static string ToStringRay(this RaycastHit2D hit)
+    {
+        return $"(point: {hit.point} \n distance: {hit.distance} \n collider: {hit.collider}) \n";
+    }
+    public static T[] Rotate<T>(this T[] item)
+    {
+        T[] result = new T[item.Length];
+        for (int i = 1; i < item.Length + 1; i++)
+            result[i - 1] = item[item.Length - i];
+        return result;
+    }
+    public static T GetItemFilter<T>(this T[] item, System.Func<T, bool> filter)
+    {
+        for (int i = 0; i < item.Length; i++)
+            if (filter.Invoke(item[i]))
+                return item[i];
+        return default;
+    }
+    public static T GetItemFilter<T>(this T[] item, System.Func<T, T, bool> filter)
+    {
+        T obj = item[0];
+        for (int i = 0; i < item.Length; i++)
+            if (filter.Invoke(item[i], obj))
+                obj = item[i];
+        return obj;
+    }
+    public static Y[] Filter<T, Y>(this IList<T> item, System.Func<T, Y> filter)
+    {
+        Y[] array = new Y[item.Count];
+        for (int i = 0; i < item.Count; i++)
+            array[i] = filter.Invoke(item[i]);
+        return array;
+    }
+    public static T[] Combine<T>(this T[][] ts)
+    {
+        var list = new List<T>();
+        for (int i = 0; i < ts.Length; i++)
+            for (int x = 0; x < ts[i].Length; x++)
+                list.Add(ts[i][x]);
+        return list.ToArray();
+    }
+    public static bool Contains<T>(this IList<T> item, T value) where T : class
+    {
+        for (int i = 0; i < item.Count; i++)
+            if (item[i] == value)
+                return true;
+        return false;
+    }
+    public static bool Contains(this IList<Vector2Int> item, Vector2Int value)
+    {
+        for (int i = 0; i < item.Count; i++)
+            if (item[i] == value)
+                return true;
+        return false;
+    }
+    public static bool Contains<T>(this IList<T> item, System.Func<T, bool> filter)
+    {
+        if (item == null)
+            return false;
+        if (item.Count == 0)
+            return false;
+        for (int i = 0; i < item.Count; i++)
+            if (filter.Invoke(item[i]))
+                return true;
+        return false;
+    }
+    public static Y[] FilterNoNull<T, Y>(this IList<T> item, System.Func<T, Y> filter)
+    {
+        List<Y> items = new List<Y>();
+        for (int i = 0; i < item.Count; i++)
+            items.Add(filter.Invoke(item[i]));
+        items.RemoveAll((item) => item == null);
+        return items.ToArray();
+    }
+    public static float EqualsDegree<T>(this IList<T> array, IList<T> list, System.Func<T, T, bool> equals)
+    {
+        if (array.Count != list.Count)
+            return 0;
+        int equalsItemCount = 0;
+        for (int i = 0; i < array.Count; i++)
+        {
+            if (equals.Invoke(array[i], list[i]))
+            {
+                equalsItemCount++;
+            }
+        }
+        return equalsItemCount / array.Count;
+    }
+    public static void RemoveRange<T>(this IList<T> list, IList<T> range)
+    {
+        for (int i = 0; i < range.Count; i++)
+            list.Remove(range[i]);
+    }
+    public static T GetFirstNoNull<T>(this T[] array) where T : class
+    {
+        for (int i = 0; i < array.Length; i++)
+        {
+            if (array[i] != null)
+                return array[i];
+        }
+        return null;
+    }
+    public static T[] Fill<T>(this T[] array, T value)
+    {
+        for (int i = 0; i < array.Length; i++)
+            array[i] = value;
+        return array;
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Other/Interfaces/IMoveTo.cs">
+using UnityEngine;
+
+public interface IMoveTo 
+{
+    Transform transform { get; }
+    void MoveTo(Vector3 position) => MoveAndRotateTo(position, transform.rotation);
+    void RotateTo(Quaternion rotation) => MoveAndRotateTo(transform.position, rotation);
+    void MoveAndRotateTo(Vector3 position, Quaternion rotation);
+}
+</file>
+
+<file path="Assets/Scripts/Other/Math/CubeMatrix.cs">
+using System;
+using System.Collections.Generic;
+using TriInspector;
+using UnityEngine;
+
+[Serializable]
+[DeclareHorizontalGroup("Matrix")]
+[DeclareVerticalGroup("Matrix/Column0")]
+[DeclareVerticalGroup("Matrix/Column1")]
+public class CubeMatrix<T>
+{
+    [Group("Matrix/Column0"), HideLabel]
+    [SerializeField] private T m00; // (0,0)
+
+    [Group("Matrix/Column0"), HideLabel]
+    [SerializeField] private T m10; // (1,0)
+
+    [Group("Matrix/Column1"), HideLabel]
+    [SerializeField] private T m01; // (0,1)
+
+    [Group("Matrix/Column1"), HideLabel]
+    [SerializeField] private T m11; // (1,1)
+
+    // Индексатор по плоскому индексу (0..3)
+    public T this[int index]
+    {
+        get
+        {
+            switch (index)
+            {
+                default:
+                case 0: return m00;
+                case 1: return m10;
+                case 2: return m01;
+                case 3: return m11;
+            }
+        }
+        set
+        {
+            switch (index)
+            {
+                case 0: m00 = value; break;
+                case 1: m10 = value; break;
+                case 2: m01 = value; break;
+                case 3: m11 = value; break;
+            }
+        }
+    }
+
+    // Индексатор по строке и столбцу
+    public T this[int row, int col]
+    {
+        get
+        {
+            if (row == 0)
+                return col == 0 ? m00 : m01;
+            else
+                return col == 0 ? m10 : m11;
+        }
+        set
+        {
+            if (row == 0)
+            {
+                if (col == 0) m00 = value;
+                else m01 = value;
+            }
+            else
+            {
+                if (col == 0) m10 = value;
+                else m11 = value;
+            }
+        }
+    }
+
+    public CubeMatrix(T a, T b, T c, T d)
+    {
+        m00 = a;
+        m01 = b;
+        m10 = c;
+        m11 = d;
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Other/Math/Matrix2x2.cs">
+using System;
+using UnityEngine;
+using TriInspector;
+using Unity.VisualScripting;
+
+[Serializable]
+[DeclareHorizontalGroup("Matrix")]                     // Основная горизонтальная группа
+[DeclareVerticalGroup("Matrix/Column0")]               // Первая вертикальная группа (столбец 0)
+[DeclareVerticalGroup("Matrix/Column1")]               // Вторая вертикальная группа (столбец 1)
+public struct Matrix2x2
+{
+    [Group("Matrix/Column0"), HideLabel]
+    [SerializeField] private float m00; // элемент (0,0)
+
+    [Group("Matrix/Column0"), HideLabel]
+    [SerializeField] private float m10; // элемент (1,0)
+
+    [Group("Matrix/Column1"), HideLabel]
+    [SerializeField] private float m01; // элемент (0,1)
+
+    [Group("Matrix/Column1"), HideLabel]
+    [SerializeField] private float m11; // элемент (1,1)
+    public float this[int x]
+    {
+        get
+        {
+            switch(x)
+            {
+                default:
+                case 0: return m00; 
+                case 1: return m10;
+                case 2: return m01; 
+                case 3: return m11;
+            }
+        }
+        set
+        {
+            switch (x)
+            {
+                case 0: m00 = value; break;
+                case 1: m10 = value; break;
+                case 2: m01 = value; break;
+                case 3: m11 = value; break;
+            }
+        }
+    }
+    public float this[int row, int col]
+    {
+        get
+        {
+            if (row == 0)
+                return col == 0 ? m00 : m01;
+            else
+                return col == 0 ? m10 : m11;
+        }
+        set
+        {
+            if (row == 0)
+            {
+                if (col == 0) m00 = value;
+                else m01 = value;
+            }
+            else
+            {
+                if (col == 0) m10 = value;
+                else m11 = value;
+            }
+        }
+    }
+
+    public static implicit operator Matrix2x2(float a)
+    {
+        return new Matrix2x2(a, a, a, a);
+    }
+
+    public static Matrix2x2 operator *(Matrix2x2 lhz, Matrix2x2 rhz)
+    {
+        for(int i = 0; i < 4; i++)
+        {
+            lhz[i] *= rhz[i];
+        }
+        return lhz;
+    }
+
+    public static Matrix2x2 operator +(Matrix2x2 lhz, Matrix2x2 rhz)
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            lhz[i] += rhz[i];
+        }
+        return lhz;
+    }
+
+    public void Clamp01() => Clamp(0, 1);
+
+    public void Clamp(float min, float max)
+    {
+        for(int i = 0; i < 4; i++)
+        {
+            this[i] = Mathf.Clamp(this[i], min, max);
+        }
+    }
+
+    public float Max()
+    {
+        float v = float.MinValue;
+
+        for (int i = 0; i < 4; i++)
+        {
+            if(this[i] > v)
+                v = this[i];
+        }
+        return v;
+    }
+
+    public void Norm()
+    {
+        float max = Mathf.Abs(Max());
+        if (max == 0)
+            return;
+        for(int i = 0;i < 4; i++)
+        {
+            this[i] = this[i] / max;
+        }
+    }
+
+    public Matrix2x2(float a, float b, float c, float d)
+    {
+        m00 = a;
+        m01 = b;
+        m10 = c;
+        m11 = d;
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Other/GeometryUtils.cs">
+using UnityEngine;
+
+public static class GeometryUtils
+{
+    public static Vector3 GetPerpendicularPointOnLine(Vector3 lineA, Vector3 lineB, Vector3 point)
+    {
+        Vector3 lineVector = lineB - lineA;
+        float lineLengthSqr = lineVector.sqrMagnitude;
+
+        if (lineLengthSqr < Mathf.Epsilon)
+            return lineA;
+
+        float t = Vector3.Dot(point - lineA, lineVector) / lineLengthSqr;
+
+        return lineA + t * lineVector;
+    }
+
+    public static float GetDistanceToLine(Vector3 lineA, Vector3 lineB, Vector3 point)
+    {
+        Vector3 lineDir = lineB - lineA;
+        float lineLengthSqr = lineDir.sqrMagnitude;
+
+        if (lineLengthSqr < Mathf.Epsilon)
+            return Vector3.Distance(point, lineA);
+
+        float t = Vector3.Dot(point - lineA, lineDir) / lineLengthSqr;
+
+        Vector3 closestPoint = lineA + t * lineDir;
+
+        return Vector3.Distance(point, closestPoint);
+    }
+
+    public static float ComputeBoxProjectedArea(Vector3 boxSize, Quaternion boxRotation, Quaternion windDirection)
+    {
+        Vector3 windDir = windDirection * Vector3.forward;
+        windDir.Normalize();
+
+        Vector3 right = boxRotation * Vector3.right;
+        Vector3 up = boxRotation * Vector3.up;
+        Vector3 forward = boxRotation * Vector3.forward;
+
+        float areaX = boxSize.y * boxSize.z;
+        float areaY = boxSize.x * boxSize.z;
+        float areaZ = boxSize.x * boxSize.y;
+
+        float dotX = Mathf.Abs(Vector3.Dot(windDir, right));
+        float dotY = Mathf.Abs(Vector3.Dot(windDir, up));
+        float dotZ = Mathf.Abs(Vector3.Dot(windDir, forward));
+
+        return areaX * dotX + areaY * dotY + areaZ * dotZ;
+    }
+
+    public static float ComputeBoxProjectedArea(Vector3 boxSize, Quaternion boxRotation, Vector3 windDirection) => ComputeBoxProjectedArea(boxSize, boxRotation, Quaternion.Euler(windDirection));
+}
+</file>
+
+<file path="Assets/Scripts/Other/GhostTrailParticles.cs">
+using System.Collections;
+using TriInspector;
+using UnityEngine;
+
+
+public class GhostTrailParticles : MonoBehaviour
+{
+    [Header("Particle System")]
+    public new ParticleSystem particleSystem;   // система частиц для эффекта
+    [RequiredGet(InParents = true)]public Wing wing;
+    [Header("Пороги")]
+    public float angleThreshold = 15f;
+    public float angleDelta;
+
+    void Start()
+    {
+        if (particleSystem == null)
+            particleSystem = GetComponent<ParticleSystem>();
+        
+    }
+
+    void Update()
+    {
+        Vector3 currentPosition = transform.position;
+        Quaternion currentRotation = transform.rotation;
+
+        angleDelta += wing.angleStep;
+
+        Quaternion previousRotation = currentRotation * Quaternion.Euler(0,-angleDelta,0);
+
+        bool thresholdReached = angleDelta >= angleThreshold;
+
+        if (thresholdReached)
+        {
+            int steps = Mathf.FloorToInt(angleDelta / angleThreshold);
+
+            for (int i = 1; i <= steps; i++)
+            {
+                float t = (float)i / (steps + 1); 
+                Quaternion interpolatedRot = Quaternion.Slerp(previousRotation, currentRotation, t);
+
+                angleDelta -= angleThreshold; 
+                EmitParticle(currentPosition, interpolatedRot);
+            }
+        }
+    }
+
+    private void EmitParticle(Vector3 position, Quaternion rotation)
+    {
+        var emitParams = new ParticleSystem.EmitParams();
+        emitParams.position = position;
+        emitParams.rotation3D = rotation.eulerAngles;
+
+        particleSystem.Emit(emitParams, 1);
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Other/Singleton.cs">
+using System.Collections;
+using UnityEngine;
+
+
+public abstract class Singleton<T> : MonoBehaviour where T : MonoBehaviour
+{
+    private static T instance;
+    private static readonly object lockObject = new object();
+    private static bool applicationIsQuitting = false;
+
+    public static T Instance
+    {
+        get
+        {
+            if (applicationIsQuitting)
+            {
+                Debug.LogWarning($"[Singleton] Instance of {typeof(T)} already destroyed. Returning null.");
+                return null;
+            }
+            if (instance == null)
+            {
+                instance = GameObject.FindAnyObjectByType<T>();
+
+                if (instance == null)
+                {
+                    GameObject singletonObject = new GameObject($"{typeof(T)} (Singleton)");
+                    instance = singletonObject.AddComponent<T>();
+                    DontDestroyOnLoad(singletonObject);
+                }
+            }
+            return instance;
+        }
+    }
+
+    protected virtual void OnDestroy()
+    {
+        if (instance == this)
+        {
+            applicationIsQuitting = true;
+        }
+    }
+
+    protected virtual void OnApplicationQuit()
+    {
+        applicationIsQuitting = true;
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Other/VisualizeUtils.cs">
+using UnityEngine;
+using System.Collections.Generic;
+
+
+/// <summary>
+/// Позволяет рисовать линии через GL-API.
+/// </summary>
+public class VisualizeUtils : Singleton<VisualizeUtils>
+{
+    public Material lineMaterial;
+
+    private struct Line
+    {
+        public Vector3 start;
+        public Vector3 end;
+        public Color color;
+    }
+
+    private List<Line> lines = new List<Line>();
+
+    private readonly object linesLock = new object();
+
+    void Start()
+    {
+        if (lineMaterial == null)
+        {
+            lineMaterial = new Material(Shader.Find("Hidden/Internal-Colored"));
+            lineMaterial.hideFlags = HideFlags.HideAndDontSave;
+            lineMaterial.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            lineMaterial.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            lineMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+            lineMaterial.SetInt("_ZWrite", 0);
+        }
+    }
+
+    public static void DrawLine(Vector3 start, Vector3 end, Color color) => Instance.drawLine(start, end, color);
+    /// <summary>
+    /// Добавляет линию для отрисовки в текущем кадре.
+    /// </summary>
+    /// <param name="start">Точка начала (мировые координаты)</param>
+    /// <param name="end">Точка конца (мировые координаты)</param>
+    /// <param name="color">Цвет линии</param>
+    public void drawLine(Vector3 start, Vector3 end, Color color)
+    {
+        lock (linesLock)
+        {
+            lines.Add(new Line { start = start, end = end, color = color });
+        }
+    }
+
+
+    void OnPostRender()
+    {
+        if (lineMaterial == null) return;
+
+        lineMaterial.SetPass(0);
+
+        GL.Begin(GL.LINES);
+
+        lock (linesLock)
+        {
+            foreach (var line in lines)
+            {
+                GL.Color(line.color);
+                GL.Vertex3(line.start.x, line.start.y, line.start.z);
+                GL.Vertex3(line.end.x, line.end.y, line.end.z);
+            }
+        }
+
+        GL.End();
+
+        lock (linesLock)
+        {
+            lines.Clear();
+        }
+    }
+
+    protected override void OnDestroy()
+    {
+        base.OnDestroy();
+    }
+}
+</file>
+
+<file path="Assets/Scripts/Physics/Body.cs">
+using UnityEngine;
+using System.Collections.Generic;
+using TriInspector;
+
+[DeclareTabGroup("Main")]
+public class Body : MonoBehaviour
+{
+    [Group("Main"), Tab("Physics"), Range(0, 1)] public float dragCoefficient = 1f;
+    [Group("Main"), Tab("Physics"), SerializeField] private new BoxCollider collider;
+    [Group("Main"), Tab("Physics"), SerializeField] private new Rigidbody rigidbody;
+    [Group("Main"), Tab("Physics"), ReadOnly, ShowInInspector] public Vector3 linearVelocity => rigidbody.linearVelocity;
+    [Group("Main"), Tab("Physics"), ReadOnly, ShowInInspector] public Vector3 angularVelocity => rigidbody.angularVelocity;
+    [Group("Main"), Tab("Physics"), ReadOnly, ShowInInspector] public Vector3 acceleration { get; private set; }
+    [Group("Main"), Tab("Physics"), ShowInInspector] public float volume { get; private set; }
+    [Group("Main"), Tab("Physics"), ShowInInspector] public float density { get; private set; }
+    public float height => transform.position.y;
+
+    private ComponentBody[] components;
+
+    public float mass
+    {
+        get
+        {
+            return rigidbody.mass;
+        }
+        set
+        {
+            rigidbody.mass = value;
+        }
+    }
+
+    public Vector3 size => collider.size;
+    public Vector3 center => collider.center;
+    public Vector3 worldSpaceCenter => rigidbody.worldCenterOfMass;
+    protected virtual void OnEnable()
+    {
+        RecalculateLocalProperty();
+        components = GetComponentsInChildren<ComponentBody>();
+        for (int i = 0; i < components.Length; i++)
+            components[i].OnInit(this);
+    }
+
+    protected virtual void OnDisable()
+    {
+        for (int i = 0; i < components.Length; i++)
+            components[i].OnShutdown(this);
+    }
+
+    private void OnValidate()
+    {
+        if (mass <= 0)
+            mass = 0.001f;
+        RecalculateLocalProperty();
+    }
+
+    public void RecalculateLocalProperty()
+    {
+        volume = size.x * size.y * size.z;
+        density = mass / volume;
+    }
+    protected virtual void Update() { }
+    protected virtual void FixedUpdate()
+    {
+        Vector3 saveLinearVelocity = linearVelocity;
+
+        AddForce(EnviromentSettings.GetDensity(height) * -EnviromentSettings.Gravity * volume);
+        AddForce(EnviromentSettings.Gravity * mass);
+
+        Vector3 v_ot = linearVelocity - (EnviromentSettings.WindDirection * Vector3.forward * EnviromentSettings.WindSpeed);
+        AddForce(-0.5f * dragCoefficient
+            * EnviromentSettings.GetDensity(height)
+            * GeometryUtils.ComputeBoxProjectedArea(size, transform.rotation, EnviromentSettings.WindDirection)
+            * v_ot.sqrMagnitude
+            * v_ot.normalized);
+
+        for (int i = 0; i < components.Length; i++)
+            components[i].OnUpdate(this);
+
+        // Финальное ускорение
+        acceleration = (linearVelocity - saveLinearVelocity) / Time.fixedDeltaTime;
+    }
+
+    public void AddForce(Vector3 force, ForceMode mode = ForceMode.Force) => rigidbody.AddForce(force, mode);
+
+    public void AddTorque(Vector3 torque, ForceMode mode = ForceMode.Force) => rigidbody.AddTorque(torque, mode);
+
+    public void AddForceAtPosition(Vector3 force, Vector3 position, ForceMode mode = ForceMode.Force) => rigidbody.AddForceAtPosition(force,position, mode);
+}
+</file>
+
+<file path="Assets/Scripts/Physics/ComponentBody.cs">
+using System.Collections;
+using UnityEngine;
+
+/// <summary>
+/// Компонент тела, это любой компонент 
+/// оказывающий постоянное физическое воздействие на Тело
+/// </summary>
+public abstract class ComponentBody : MonoBehaviour
+{
+    /// <summary>
+    /// Вызывается при добавлении в тело
+    /// </summary>
+    public virtual void OnInit(Body body) { }
+    /// <summary>
+    /// Вызывается при уничтожении тела
+    /// </summary>
+    /// <param name="body"></param>
+    public virtual void OnShutdown(Body body) { }
+    /// <summary>
+    /// Вызывается во время обновления физического тела
+    /// </summary>
+    /// <param name="body"></param>
+    public abstract void OnUpdate(Body body);
+}
+</file>
+
+<file path="Assets/Scripts/Physics/Wing.cs">
+using System.Collections;
+using TriInspector;
+using UnityEngine;
+
+[DeclareTabGroup("Main")]
+public class Wing : ComponentBody
+{
+    [Group("Main"), Tab("Основные параметры")] public int count = 3;
+    [InfoBox("Модификация размера крыла от изначального")]
+    [Group("Main"), Tab("Основные параметры")] public float scale = 1;
+    [InfoBox("Радиус крыльев")]
+    [Group("Main"), Tab("Основные параметры")] public float radius = 0.2529f;
+    [Group("Main"), Tab("Основные параметры")] public float square = 0.0108f;
+    [Group("Main"), Tab("Основные параметры")] public float frequency = 0;
+    [Group("Main"), Tab("Основные параметры")] public BladeProfile profile;
+    [Group("Main"), Tab("Основные параметры")] public Direction direction;
+    [InfoBox("Геометрический шаг винта (м). \r\n Важный параметр, показывающий, насколько винт \"закручен\". \r\n В простейшем случае для симуляции его можно принять пропорциональным диаметру: \r\nH = (шаг/диаметр) × D")]
+    [Group("Main"), Tab("Основные параметры")] public float screwPitch = 0.5f;
+    [InfoBox("Интегральный коэффициент. Учитывает, что тяга распределена по лопасти неравномерно")]
+    [Group("Main"), Tab("Коэфициенты")] public float integralCoefficient = 0.75f;
+    [InfoBox("Коэффициент крутки. Учитывает, что угол установки лопасти меняется по радиусу")]
+    [Group("Main"), Tab("Коэфициенты")] public float twistRatioCoefficient = 0.95f;
+    [InfoBox("Коэффициент заполнения. Учитывает затенение втулкой и комлями лопастей")]
+    [Group("Main"), Tab("Коэфициенты")] public float fillFactorCoefficient = 0.85f;
+    [Space]
+    [SerializeField] private GameObject prefab;
+    [SerializeField] private GameObject[] visualizeWinds;
+    [Group("Main"), Tab("Runtime")][ShowInInspector][ReadOnly] public float angularVelocity { get; private set; }
+    [Group("Main"), Tab("Runtime")][ShowInInspector][ReadOnly] public float Fmagnitude { get; private set; }
+    [Group("Main"), Tab("Runtime")][ShowInInspector][ReadOnly] public float angleStep {  get; private set; }
+    /// <summary>
+    /// Фактор заполненая диск 
+    /// </summary>
+    /// <returns></returns>
+    public float DiskFillFactor()
+    {
+        return (4 * count * square) / (Mathf.PI * Mathf.Pow(GetDiameter(), 2));
+    }
+    public float GetDiameter()
+    {
+        return scale * radius * 2;
+    }
+    /// <summary>
+    /// Коэфициент зависимости от количества лопастей
+    /// </summary>
+    /// <returns></returns>
+    public float GetBladeCountCoef()
+    {
+        return Mathf.Pow(count, 0.677f);
+    }
+    /// <summary>
+    /// Коэфициент зависимости от профиля лопастей
+    /// </summary>
+    /// <returns></returns>
+    public float GetBladeProfileCoef()
+    {
+        switch(profile)
+        {
+            default:
+            case BladeProfile.Biconvex: return 0.9f;
+            case BladeProfile.FlatConvex: return 1.1f;
+            case BladeProfile.ConcaveСonvex: return 1.4f;
+        }
+    }
+
+    [ContextMenu("VisualizeUpdate")]
+    public void VisualizeUpdate()
+    {
+        VisualizeClear();
+
+        var angle = 360 / count;
+        visualizeWinds = new GameObject[count];
+        for(int i = 0; i < count; i++)
+            visualizeWinds[i] = CreateVisualizeWing(i * angle);
+    }
+    public void VisualizeClear()
+    {
+        int count = transform.childCount;
+        for (int i = 0; i < count; i++)
+        {
+            DestroyImmediate(transform.GetChild(0).gameObject);
+        }
+    }
+
+    private GameObject CreateVisualizeWing(float angle)
+    {
+        var obj = Instantiate(prefab);
+        obj.transform.parent = transform;
+        obj.transform.localPosition = new Vector3(0, 0, 0);
+        obj.transform.localRotation = Quaternion.Euler(0, angle, 0);
+        obj.transform.localScale = new Vector3(GetDirection() * scale, scale,GetDirection() * scale);
+        return obj;
+    }  
+    /// <summary>
+    /// Безразмерная величина зависящая от формы лопасти
+    /// </summary>
+    /// <returns></returns>
+    public float GetCT()
+    {
+        return GetBladeCountCoef() * GetBladeProfileCoef() * integralCoefficient * twistRatioCoefficient * fillFactorCoefficient;
+    }
+    public int GetDirection()
+    {
+        switch(direction)
+        {
+            default:
+            case Direction.Clockwise:
+                return 1;
+            case Direction.ReverseClockwise: 
+                return -1;
+        }
+    }
+    public override void OnUpdate(Body body)
+    {
+        float rotationSpeed = 2 * Mathf.PI * frequency; // рад/с
+        angleStep = rotationSpeed * Time.fixedDeltaTime * Mathf.Rad2Deg;
+
+        for (int i = 0; i < count; i++)
+        {
+            visualizeWinds[i].transform.Rotate(0, angleStep, 0);
+        }
+
+        float density = EnviromentSettings.GetDensity(body.height);
+        float D = GetDiameter();
+        float Ct = GetCT(); // комбинация коэффициентов
+        float sigma = DiskFillFactor(); // (4*count*square)/(π*D²)
+        float pitchRatio = screwPitch / D;
+        Fmagnitude = 0.5f * Ct * sigma * density * pitchRatio * Mathf.Pow(D, 4) * Mathf.Pow(frequency, 2);
+        Vector3 Ft = Fmagnitude * transform.up; 
+        body.AddForceAtPosition(Ft, transform.position);
+
+        float reactiveFactor = 0.08f;
+        float M_reac_mag = reactiveFactor * Fmagnitude * D;
+        Vector3 M_reac = GetDirection() * transform.up * M_reac_mag;
+        body.AddTorque(M_reac);
+    }
+
+    [System.Serializable]
+    public enum BladeProfile
+    {
+        /// <summary>
+        /// Вогнуто-выпуклый
+        /// </summary>
+        ConcaveСonvex,
+        /// <summary>
+        /// Плоско-выпуклый
+        /// </summary>
+        FlatConvex,
+        /// <summary>
+        /// Двувыпуклый
+        /// </summary>
+        Biconvex
+    }
+    public enum Direction
+    {
+        Clockwise, ReverseClockwise
+    }
+}
+</file>
+
+<file path="Assets/Scripts/SmartMergeRegistrator.cs">
+#if UNITY_EDITOR
+using UnityEngine;
+using UnityEditor;
+using System;
+
+namespace GitIntegration
+{
+    [InitializeOnLoad]
+    public class SmartMergeRegistrator
+    {
+        const string SmartMergeRegistratorEditorPrefsKey = "smart_merge_installed";
+        const int Version = 1;
+        static string VersionKey = $"{Version}_{Application.unityVersion}";
+
+        public static string ExecuteGitWithParams(string param)
+        {
+            var processInfo = new System.Diagnostics.ProcessStartInfo("git");
+
+            processInfo.UseShellExecute = false;
+            processInfo.WorkingDirectory = Environment.CurrentDirectory;
+            processInfo.RedirectStandardOutput = true;
+            processInfo.RedirectStandardError = true;
+            processInfo.CreateNoWindow = true;
+
+            var process = new System.Diagnostics.Process();
+            process.StartInfo = processInfo;
+            process.StartInfo.FileName = "git";
+            process.StartInfo.Arguments = param;
+            process.Start();
+            process.WaitForExit();
+
+            if (process.ExitCode != 0)
+                throw new Exception(process.StandardError.ReadLine());
+
+            return process.StandardOutput.ReadLine();
+        }
+
+        [MenuItem("Tools/Git/SmartMerge registration")]
+        static void SmartMergeRegister()
+        {
+            try
+            {
+                var UnityYAMLMergePath = EditorApplication.applicationContentsPath + "/Tools" + "/UnityYAMLMerge.exe";
+                ExecuteGitWithParams("config merge.unityyamlmerge.name \"Unity SmartMerge (UnityYamlMerge)\"");
+                ExecuteGitWithParams($"config merge.unityyamlmerge.driver \"\\\"{UnityYAMLMergePath}\\\" merge -h -p --force --fallback none %O %B %A %A\"");
+                ExecuteGitWithParams("config merge.unityyamlmerge.recursive binary");
+                EditorPrefs.SetString(SmartMergeRegistratorEditorPrefsKey, VersionKey);
+                Debug.Log($"Succesfuly registered UnityYAMLMerge with path {UnityYAMLMergePath}");
+            }
+            catch (Exception e)
+            {
+                Debug.Log($"Fail to register UnityYAMLMerge with error: {e}");
+            }
+        }
+
+        //Unity calls the static constructor when the engine opens
+        static SmartMergeRegistrator()
+        {
+            var instaledVersionKey = EditorPrefs.GetString(SmartMergeRegistratorEditorPrefsKey);
+            if (instaledVersionKey != VersionKey)
+                SmartMergeRegister();
+        }
+    }
+}
+#endif
+</file>
+
+<file path="Assets/TextMesh Pro/Fonts/LiberationSans - OFL.txt">
+Digitized data copyright (c) 2010 Google Corporation
+	with Reserved Font Arimo, Tinos and Cousine.
+Copyright (c) 2012 Red Hat, Inc.
+	with Reserved Font Name Liberation.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at: http://scripts.sil.org/OFL
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide development of collaborative font projects, to support the font creation efforts of academic and linguistic communities, and to provide a free and open framework in which fonts may be shared and improved in partnership with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and redistributed freely as long as they are not sold by themselves. The fonts, including any derivative works, can be bundled, embedded, redistributed and/or sold with any software provided that any reserved names are not used by derivative works. The fonts and derivatives, however, cannot be released under any other type of license. The requirement for fonts to remain under this license does not apply to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright Holder(s) under this license and clearly marked as such. This may include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting, or substituting -- in part or in whole -- any of the components of the Original Version, by changing formats or by porting the Font Software to a new environment.
+
+"Author" refers to any designer, engineer, programmer, technical writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining a copy of the Font Software, to use, study, copy, merge, embed, modify, redistribute, and sell modified and unmodified copies of the Font Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components, in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled, redistributed and/or sold with any software, provided that each copy contains the above copyright notice and this license. These can be included either as stand-alone text files, human-readable headers or in the appropriate machine-readable metadata fields within text or binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font Name(s) unless explicit written permission is granted by the corresponding Copyright Holder. This restriction only applies to the primary font name as presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font Software shall not be used to promote, endorse or advertise any Modified Version, except to acknowledge the contribution(s) of the Copyright Holder(s) and the Author(s) or with their explicit written permission.
+
+5) The Font Software, modified or unmodified, in part or in whole, must be distributed entirely under this license, and must not be distributed under any other license. The requirement for fonts to remain under this license does not apply to any document created using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
+</file>
+
+<file path="Assets/TextMesh Pro/Fonts/License.txt">
+Copyright (c) 2016-2020 The Inter Project Authors.
+"Inter" is trademark of Rasmus Andersson.
+https://github.com/rsms/inter
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION AND CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+</file>
+
+<file path="Assets/TextMesh Pro/Resources/LineBreaking Following Characters.txt">
+)]｝〕〉》」』】〙〗〟’”｠»ヽヾーァィゥェォッャュョヮヵヶぁぃぅぇぉっゃゅょゎゕゖㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ々〻‐゠–〜?!‼⁇⁈⁉・、%,.:;。！？］）：；＝}¢°"†‡℃〆％，．
+</file>
+
+<file path="Assets/TextMesh Pro/Resources/LineBreaking Leading Characters.txt">
+([｛〔〈《「『【〘〖〝‘“｟«$—…‥〳〴〵\［（{£¥"々〇＄￥￦ #
+</file>
+
+<file path="Assets/TextMesh Pro/Sprites/EmojiOne Attribution.txt">
+This sample of beautiful emojis are provided by EmojiOne https://www.emojione.com/
+
+Please visit their website to view the complete set of their emojis and review their licensing terms.
+</file>
+
+<file path="Assets/TextMesh Pro/Sprites/EmojiOne.json">
+{"frames": [
+
+{
+	"filename": "1f60a.png",
+	"frame": {"x":0,"y":0,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+},
+{
+	"filename": "1f60b.png",
+	"frame": {"x":128,"y":0,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+},
+{
+	"filename": "1f60d.png",
+	"frame": {"x":256,"y":0,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+},
+{
+	"filename": "1f60e.png",
+	"frame": {"x":384,"y":0,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+},
+{
+	"filename": "1f600.png",
+	"frame": {"x":0,"y":128,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+},
+{
+	"filename": "1f601.png",
+	"frame": {"x":128,"y":128,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+},
+{
+	"filename": "1f602.png",
+	"frame": {"x":256,"y":128,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+},
+{
+	"filename": "1f603.png",
+	"frame": {"x":384,"y":128,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+},
+{
+	"filename": "1f604.png",
+	"frame": {"x":0,"y":256,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+},
+{
+	"filename": "1f605.png",
+	"frame": {"x":128,"y":256,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+},
+{
+	"filename": "1f606.png",
+	"frame": {"x":256,"y":256,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+},
+{
+	"filename": "1f609.png",
+	"frame": {"x":384,"y":256,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+},
+{
+	"filename": "1f618.png",
+	"frame": {"x":0,"y":384,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+},
+{
+	"filename": "1f923.png",
+	"frame": {"x":128,"y":384,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+},
+{
+	"filename": "263a.png",
+	"frame": {"x":256,"y":384,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+},
+{
+	"filename": "2639.png",
+	"frame": {"x":384,"y":384,"w":128,"h":128},
+	"rotated": false,
+	"trimmed": false,
+	"spriteSourceSize": {"x":0,"y":0,"w":128,"h":128},
+	"sourceSize": {"w":128,"h":128},
+	"pivot": {"x":0.5,"y":0.5}
+}],
+"meta": {
+	"app": "http://www.codeandweb.com/texturepacker",
+	"version": "1.0",
+	"image": "EmojiOne.png",
+	"format": "RGBA8888",
+	"size": {"w":512,"h":512},
+	"scale": "1",
+	"smartupdate": "$TexturePacker:SmartUpdate:196a26a2e149d875b91ffc8fa3581e76:fc928c7e275404b7e0649307410475cb:424723c3774975ddb2053fd5c4b85f6e$"
+}
+}
+</file>
+
+<file path="Assets/UI/Scripts/HoverTextColor.cs">
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using TMPro;
+
+public class HoverTextColor : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+{
+    public TextMeshProUGUI textToChange;
+    
+    [Header("Активное состояние (Interactable = True)")]
+    public Color normalColor = Color.white;        // Обычный цвет текста
+    public Color hoverColor = Color.black;         // Цвет при наведении
+
+    [Header("Неактивное состояние (Interactable = False)")]
+    public Color disabledColor = Color.gray;       // Цвет выключенной кнопки
+    public Color disabledHoverColor = Color.red;   // Цвет при наведении на выключенную кнопку
+
+    private Button _button;
+    private bool _isHovered = false;
+
+    void Start()
+    {
+        _button = GetComponent<Button>();
+        UpdateTextColor(); // Устанавливаем правильный цвет при старте
+    }
+
+    void Update()
+    {
+        // Постоянно проверяем состояние, так как друг может выключить кнопку из своего скрипта в любой момент
+        UpdateTextColor();
+    }
+
+    public void OnPointerEnter(PointerEventData eventData)
+    {
+        _isHovered = true;
+        UpdateTextColor();
+    }
+
+    public void OnPointerExit(PointerEventData eventData)
+    {
+        _isHovered = false;
+        UpdateTextColor();
+    }
+
+    // Главная логика распределения цветов
+    private void UpdateTextColor()
+    {
+        if (_button == null || textToChange == null) return;
+
+        if (_button.interactable)
+        {
+            // Если кнопка включена
+            textToChange.color = _isHovered ? hoverColor : normalColor;
+        }
+        else
+        {
+            // Если кнопка выключена
+            textToChange.color = _isHovered ? disabledHoverColor : disabledColor;
+        }
+    }
+}
+</file>
+
+<file path="Assets/UI/Scripts/TabHighlighter.cs">
+using UnityEngine;
+using UnityEngine.UI;
+
+public class TabHighlighter : MonoBehaviour
+{
+    [Header("Настройки кнопок")]
+    public Button[] tabButtons; 
+    
+    [Header("Цвета")]
+    public Color activeColor = Color.white; 
+    public Color inactiveColor = new Color(0.5f, 0.5f, 0.5f, 1f);
+
+    void Start()
+    {
+        if (tabButtons.Length > 0) SetHighlight(tabButtons[0]);
+    }
+
+    public void SetHighlight(Button clickedButton)
+    {
+        foreach (Button btn in tabButtons)
+        {
+            // Получаем доступ к блоку Color Tint нашей кнопки
+            ColorBlock cb = btn.colors;
+
+            if (btn == clickedButton)
+            {
+                // Активная вкладка: задаем цвет для выключенного состояния
+                cb.disabledColor = activeColor; 
+                btn.colors = cb; // Применяем изменения
+                btn.interactable = false; // Выключаем кнопку
+            }
+            else
+            {
+                // Неактивные вкладки: задаем цвет для обычного состояния
+                cb.normalColor = inactiveColor;
+                cb.selectedColor = inactiveColor; // Защита от системного "залипания" фокуса Unity
+                btn.colors = cb; // Применяем изменения
+                btn.interactable = true; // Включаем кнопку
+            }
+        }
+    }
+}
+</file>
+
+<file path="Packages/manifest.json">
+{
+  "dependencies": {
+    "com.codewriter.triinspector": "https://github.com/codewriter-packages/Tri-Inspector.git",
+    "com.unity.2d.sprite": "1.0.0",
+    "com.unity.ai.navigation": "2.0.10",
+    "com.unity.cinemachine": "3.1.5",
+    "com.unity.collab-proxy": "2.11.3",
+    "com.unity.ide.rider": "3.0.39",
+    "com.unity.ide.visualstudio": "2.0.27",
+    "com.unity.inputsystem": "1.18.0",
+    "com.unity.multiplayer.center": "1.0.0",
+    "com.unity.render-pipelines.universal": "17.0.4",
+    "com.unity.test-framework": "1.6.0",
+    "com.unity.timeline": "1.8.10",
+    "com.unity.ugui": "2.0.0",
+    "com.unity.visualscripting": "1.9.7",
+    "com.unity.modules.accessibility": "1.0.0",
+    "com.unity.modules.ai": "1.0.0",
+    "com.unity.modules.androidjni": "1.0.0",
+    "com.unity.modules.animation": "1.0.0",
+    "com.unity.modules.assetbundle": "1.0.0",
+    "com.unity.modules.audio": "1.0.0",
+    "com.unity.modules.cloth": "1.0.0",
+    "com.unity.modules.director": "1.0.0",
+    "com.unity.modules.imageconversion": "1.0.0",
+    "com.unity.modules.imgui": "1.0.0",
+    "com.unity.modules.jsonserialize": "1.0.0",
+    "com.unity.modules.particlesystem": "1.0.0",
+    "com.unity.modules.physics": "1.0.0",
+    "com.unity.modules.physics2d": "1.0.0",
+    "com.unity.modules.screencapture": "1.0.0",
+    "com.unity.modules.terrain": "1.0.0",
+    "com.unity.modules.terrainphysics": "1.0.0",
+    "com.unity.modules.tilemap": "1.0.0",
+    "com.unity.modules.ui": "1.0.0",
+    "com.unity.modules.uielements": "1.0.0",
+    "com.unity.modules.umbra": "1.0.0",
+    "com.unity.modules.unityanalytics": "1.0.0",
+    "com.unity.modules.unitywebrequest": "1.0.0",
+    "com.unity.modules.unitywebrequestassetbundle": "1.0.0",
+    "com.unity.modules.unitywebrequestaudio": "1.0.0",
+    "com.unity.modules.unitywebrequesttexture": "1.0.0",
+    "com.unity.modules.unitywebrequestwww": "1.0.0",
+    "com.unity.modules.vehicles": "1.0.0",
+    "com.unity.modules.video": "1.0.0",
+    "com.unity.modules.vr": "1.0.0",
+    "com.unity.modules.wind": "1.0.0",
+    "com.unity.modules.xr": "1.0.0"
+  }
+}
+</file>
+
+<file path="ProjectSettings/EditorBuildSettings.asset">
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1045 &1
+EditorBuildSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Scenes/Game.unity
+    guid: 99c9720ab356a0642a771bea13969a05
+  m_configObjects:
+    com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+  m_UseUCBPForAssetBundles: 0
+</file>
+
+<file path="ProjectSettings/ProjectVersion.txt">
+m_EditorVersion: 6000.0.68f1
+m_EditorVersionWithRevision: 6000.0.68f1 (e1e9baaf294b)
+</file>
+
+<file path="ProjectSettings/TagManager.asset">
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!78 &1
+TagManager:
+  serializedVersion: 3
+  tags: []
+  layers:
+  - Default
+  - TransparentFX
+  - Ignore Raycast
+  - Selected
+  - Water
+  - UI
+  - Player
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  m_SortingLayers:
+  - name: Default
+    uniqueID: 0
+    locked: 0
+  m_RenderingLayers:
+  - Default
+  - Light Layer 1
+  - Light Layer 2
+  - Light Layer 3
+  - Light Layer 4
+  - Light Layer 5
+  - Light Layer 6
+  - Light Layer 7
+</file>
+
+</files>

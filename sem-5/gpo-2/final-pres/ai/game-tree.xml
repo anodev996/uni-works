@@ -1,0 +1,863 @@
+This file is a merged representation of a subset of the codebase, containing files not matching ignore patterns, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of a subset of the repository's contents that is considered the most important context.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching these patterns are excluded: **/*.meta
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+Assets/
+  AddressableAssetsData/
+    AssetGroups/
+      Schemas/
+        Default Local Group_BundledAssetGroupSchema.asset
+        Default Local Group_ContentUpdateGroupSchema.asset
+      Default Local Group.asset
+    AssetGroupTemplates/
+      Packed Assets.asset
+    DataBuilders/
+      BuildScriptFastMode.asset
+      BuildScriptPackedMode.asset
+      BuildScriptPackedPlayMode.asset
+    AddressableAssetSettings.asset
+    DefaultObject.asset
+  Materials/
+    Animations/
+      CopterFlyAnimator.controller
+      Fly.anim
+    Material/
+      Terrain/
+        Terrain.mat
+      alpha.mat
+      base.mat
+    Models/
+      Box/
+        Materials/
+          M_Box_Wood_1.mat
+          M_Box_Wood_2.mat
+          M_Box_Wood_3.mat
+          M_Box_Wood_4.mat
+          Plane.mat
+        Meshes/
+          SM_CardboardBox_1.fbx
+          SM_CardboardBox_2.fbx
+          SM_CardboardBox_3.fbx
+          SM_CardboardBox_4.fbx
+          SM_Coil.fbx
+          SM_WoodBox_1.fbx
+          SM_WoodBox_10.fbx
+          SM_WoodBox_2.fbx
+          SM_WoodBox_3.fbx
+          SM_WoodBox_4.fbx
+          SM_WoodBox_5.fbx
+          SM_WoodBox_6.fbx
+          SM_WoodBox_7.fbx
+          SM_WoodBox_8.fbx
+          SM_WoodBox_9.fbx
+        Prefabs/
+          SM_CardboardBox_1.prefab
+          SM_CardboardBox_2.prefab
+          SM_CardboardBox_3.prefab
+          SM_CardboardBox_4.prefab
+          SM_Coil.prefab
+          SM_WoodBox_1.prefab
+          SM_WoodBox_10.prefab
+          SM_WoodBox_2.prefab
+          SM_WoodBox_3.prefab
+          SM_WoodBox_4.prefab
+          SM_WoodBox_5.prefab
+          SM_WoodBox_6.prefab
+          SM_WoodBox_7.prefab
+          SM_WoodBox_8.prefab
+          SM_WoodBox_9.prefab
+        Scenes/
+          Demo Scene.unity
+        Textures/
+          T_Box_Wood_1_BaseColor.jpg
+          T_Box_Wood_1_Normal.jpg
+          T_Box_Wood_1_ORM.jpg
+          T_Box_Wood_2_BaseColor.jpg
+          T_Box_Wood_2_Normal.jpg
+          T_Box_Wood_2_ORM.jpg
+          T_Box_Wood_3_BaseColor.jpg
+          T_Box_Wood_3_Normal.jpg
+          T_Box_Wood_3_ORM.jpg
+          T_Box_wood_4_BaseColor.jpg
+          T_Box_wood_4_Normal.jpg
+          T_Box_wood_4_ORM.jpg
+      Drones/
+        Drone4x/
+          Drone4x.fbx
+          Drone4x.mat
+          Drone4xAlbedo.png
+          Drone4xParticles.mat
+    Prefabs/
+      Drone/
+        wing.prefab
+    Shaders/
+      Easy.shadergraph
+    Terrain/
+      Prefabs/
+        Details/
+          Materials/
+            Bush_Dry.asset
+            Bush_Red.mat
+            Bush_Twig.asset
+            Bush.asset
+            Fern.asset
+            Grass_A.asset
+            Grass_C.asset
+            Grass_Dry.asset
+            Heather.asset
+            Shrub.asset
+          Models/
+            Bush_A.asset
+            Bush_B.asset
+            Bush_Red.asset
+            Bush_Twig.asset
+            BushDry_A.asset
+            BushDry_B.asset
+            Fern_A.asset
+            Fern_B.asset
+            Fern_C.asset
+            Grass_A.asset
+            Grass_B.asset
+            Grass_C.asset
+            Grass_D.asset
+            GrassDry_A.asset
+            GrassDry_B.asset
+            GrassDry_C.asset
+            GrassDry_D.asset
+            Heather_A.asset
+            Heather_B.asset
+            Shrub.asset
+          Textures/
+            Bush_A_BaseColor.tif
+            Bush_A_MaskMap.tif
+            Bush_A_Normal.tif
+            Bush_Dry_BaseColor.tif
+            Bush_Dry_MaskMap.tif
+            Bush_Dry_Normal.tif
+            Bush_Dry_Thickness.tif
+            Bush_Twig_BaseColor.tif
+            Bush_Twig_MaskMap.tif
+            Bush_Twig_Normal.tif
+            Bush_Twig_Thickness.tif
+            Default_Detail.tif
+            Fern_BaseColor.tif
+            Fern_MaskMap.tif
+            Fern_Normal.tif
+            Fern_Thickness.tif
+            Grass_A_BaseColor.tif
+            Grass_A_MaskMap.tif
+            Grass_A_Normal.tif
+            Grass_A_Thickness.tif
+            Grass_C_BaseColor.tif
+            Grass_C_MaskMap.tif
+            Grass_C_Normal.tif
+            Grass_C_Thickness.tif
+            Grass_Dry_BaseColor.tif
+            Grass_Dry_MaskMap.tif
+            Grass_Dry_Normal.tif
+            Grass_Dry_Thickness.tif
+            Heathe_BaseColor.tif
+            Heather_MaskMap.tif
+            Heather_Normal.tif
+            Heather_Thickness.tif
+            Shrub_BaseColor.tif
+            Shrub_MaskMap.tif
+            Shrub_Normal.tif
+            Shrub_Thickness.tif
+          Bush_A.prefab
+          Bush_B.prefab
+          Bush_Red.prefab
+          Bush_Twig.prefab
+          BushDry_A.prefab
+          BushDry_B.prefab
+          Fern_A.prefab
+          Fern_B.prefab
+          Fern_C.prefab
+          Grass_A.prefab
+          Grass_B.prefab
+          Grass_C.prefab
+          Grass_D.prefab
+          GrassDry_A.prefab
+          GrassDry_B.prefab
+          GrassDry_C.prefab
+          GrassDry_D.prefab
+          Heather_A.prefab
+          Heather_B.prefab
+          Shrub.prefab
+        Foliage/
+          Red_Bush/
+            Models/
+              Red_Bush.fbx
+            Textures/
+              Red_Bush_BaseColor.tif
+              Red_Bush_MaskMap.tif
+              Red_Bush_Normal.tif
+              Red_Bush_Thickness.tif
+            Red_Bush.prefab
+        Lighting/
+          ExtentsLightProbes.prefab
+          GlobalReflectionProbes.prefab
+          GulleyReflectionProbes.prefab
+          LakeReflectionProbes.prefab
+          MainLightProbes.prefab
+          MorningSun.prefab
+          ValleyReflectionProbes.prefab
+        Rocks/
+          Materials/
+            Rock_A.mat
+            Rock_B.mat
+            Rock_C.mat
+            Rock_D.mat
+            Rock_Overgrown_A.mat
+            Rock_Overgrown_B.mat
+            Rock_Overgrown_C.mat
+            Rock_Overgrown_D.mat
+          Models/
+            Rock_A_01.fbx
+            Rock_A_02.fbx
+            Rock_B_01.fbx
+            Rock_B_02.fbx
+            Rock_C_01.fbx
+            Rock_C_02.fbx
+            Rock_D.FBX
+            Rock_Overgrown_A.FBX
+            Rock_Overgrown_B.FBX
+            Rock_Overgrown_C.FBX
+            Rock_Overgrown_D.fbx
+          Textures/
+            Cliff_Mossy_A/
+              Cliff_Mossy_A_BaseColor.jpg
+              Cliff_Mossy_A_Height.jpg
+              Cliff_Mossy_A_MaskMap.jpg
+              Cliff_Mossy_A_Normal.jpg
+            Cliff_Mossy_B/
+              Cliff_Mossy_B_BaseColor.jpg
+              Cliff_Mossy_B_Height.jpg
+              Cliff_Mossy_B_MaskMap.jpg
+              Cliff_Mossy_B_Normal.jpg
+            Rock_Overgrown_A/
+              Rock_Overgrown_A_BaseColor.jpg
+              Rock_Overgrown_A_LayerMask.jpg
+              Rock_Overgrown_A_MaskMap.jpg
+              Rock_Overgrown_A_Normal.jpg
+            Rock_Overgrown_B/
+              Rock_Overgrown_B_BaseColor.jpg
+              Rock_Overgrown_B_LayerMask.jpg
+              Rock_Overgrown_B_MaskMap.jpg
+              Rock_Overgrown_B_Normal.jpg
+            Rock_Overgrown_C/
+              Rock_Overgrown_C_BaseColor.jpg
+              Rock_Overgrown_C_LayerMask.jpg
+              Rock_Overgrown_C_MaskMap.jpg
+              Rock_Overgrown_C_Normal.jpg
+            Rock_Overgrown_I/
+              Rock_Overgrown_I_BaseColor.jpg
+              Rock_Overgrown_I_LayerMask.jpg
+              Rock_Overgrown_I_MaskMap.jpg
+              Rock_Overgrown_I_Normal.jpg
+            Stone_A/
+              Stone_A_BaseColor.jpg
+              Stone_A_Height.jpg
+              Stone_A_MaskMap.jpg
+              Stone_A_Normal.jpg
+            Rock_06_Albedo.jpg
+            Rock_06_MaskMap.jpg
+            Rock_06_Normal.jpg
+            Rock_A_Albedo.jpg
+            Rock_A_MaskMap.jpg
+            Rock_A_Normal.jpg
+            Rock_B_Albedo.jpg
+            Rock_B_MaskMap.jpg
+            Rock_B_Normal.jpg
+            Rock_C_Albedo.jpg
+            Rock_C_MaskMap.jpg
+            Rock_C_Normal.jpg
+            Rock_Details_01.jpg
+            Rock_Details_02.jpg
+          Rock_A_01.prefab
+          Rock_A_02.prefab
+          Rock_B_01.prefab
+          Rock_B_02.prefab
+          Rock_C_01.prefab
+          Rock_C_02.prefab
+          Rock_D.prefab
+          Rock_Overgrown_A.prefab
+          Rock_Overgrown_B.prefab
+          Rock_Overgrown_C.prefab
+          Rock_Overgrown_D.prefab
+        Shots/
+          ForestShot.prefab
+          GladeShot.prefab
+          GulleyShot.prefab
+          LakeShot.prefab
+          OxbowShot.prefab
+          SatelliteShot.prefab
+          TreePanningShot.prefab
+          ValleyShot.prefab
+        Skybox/
+          Materials/
+            Sky.mat
+            SkyboxHorizon_Mat.mat
+          Models/
+            SkyboxHorizon.fbx
+            SkyboxMountains01.fbx
+            SkyboxMountains02.fbx
+            SkyboxMountains03.fbx
+            SkyboxMountains04.fbx
+            SkyboxMountains05.fbx
+            SkyboxMountains06.fbx
+            SkyboxMountains07.fbx
+            SkyboxMountains08.fbx
+          Textures/
+            SkyboxHorizon_Albedo.png
+            SkyboxHorizon_Normals.png
+          SkyboxMountains.prefab
+        Terrain/
+          TerrainHigh.prefab
+          TerrainProxy.prefab
+        Trees/
+          Conifer/
+            Materials/
+              Conifer_Bark.mat
+              Conifer_Billboard.mat
+              Conifer_Branches.mat
+              Conifer_Cap.mat
+            Textures/
+              Confier_Bark_Color.jpg
+              Confier_Bark_Extra.jpg
+              Confier_Bark_Normal.jpg
+              Confier_Cap_Color.jpg
+              Confier_Cap_Extra.jpg
+              Confier_Cap_Normal.jpg
+              Conifer_Billboard_Color.jpg
+              Conifer_Billboard_Extra.jpg
+              Conifer_Billboard_Normal.jpg
+              Conifer_Billboard_Subsurface.jpg
+              Conifer_Color.jpg
+              Conifer_Extra.jpg
+              Conifer_Normal.jpg
+              Conifer_Subsurface.jpg
+            Conifer.prefab
+            Conifer.st
+          Cypress/
+            Materials/
+              Cypress_Bark.mat
+              Cypress_Forest_Desktop_Billboard.mat
+              Cypress_Forest_Desktop.mat
+            Textures/
+              Bark_Color.jpg
+              Bark_Extra.jpg
+              Bark_Normal.jpg
+              Cypress_Forest_Desktop_Billboard_Color.jpg
+              Cypress_Forest_Desktop_Billboard_Extra-0.jpg
+              Cypress_Forest_Desktop_Billboard_Normal.jpg
+              Cypress_Forest_Desktop_Billboard_Subsurface.jpg
+              Cypress_Forest_Desktop_Color.jpg
+              Cypress_Forest_Desktop_Extra.jpg
+              Cypress_Forest_Desktop_Normal.jpg
+              Cypress_Forest_Desktop_Subsurface.jpg
+            Cypress_Forest_Desktop.prefab
+            Cypress_Forest_Desktop.st
+          Pines/
+            Pine_A/
+              Materials/
+                Pine_A_Bark.mat
+                Pine_A_Billboard.mat
+                Pine_A.mat
+              Textures/
+                Bark_Color.jpg
+                Bark_Extra.jpg
+                Bark_Normal.jpg
+                Pine_A_Billboard_Color.jpg
+                Pine_A_Billboard_Extra.jpg
+                Pine_A_Billboard_Normal.jpg
+                Pine_A_Billboard_Subsurface.jpg
+                Pine_A_Color.jpg
+                Pine_A_Extra.jpg
+                Pine_A_Normal.jpg
+                Pine_A_Subsurface.jpg
+              Pine_A.prefab
+              Pine_A.st
+            Pine_B/
+              Materials/
+                Pine_B_Bark.mat
+                Pine_B_Billboard.mat
+                Pine_B.mat
+              Textures/
+                Bark_Color.jpg
+                Bark_Extra.jpg
+                Bark_Normal.jpg
+                Pine_B_Billboard_Color.jpg
+                Pine_B_Billboard_Extra.jpg
+                Pine_B_Billboard_Normal.jpg
+                Pine_B_Billboard_Subsurface.jpg
+                Pine_B_Color.jpg
+                Pine_B_Extra.jpg
+                Pine_B_Normal.jpg
+                Pine_B_Subsurface.jpg
+              Pine_B.prefab
+              Pine_B.st
+            Pine_C/
+              Materials/
+                Pine_C_Bark.mat
+                Pine_C_Billboard.mat
+                Pine_C.mat
+              Textures/
+                Bark_Color.jpg
+                Bark_Extra.jpg
+                Bark_Normal.jpg
+                Pine_C_Billboard_Color.jpg
+                Pine_C_Billboard_Extra.jpg
+                Pine_C_Billboard_Normal.jpg
+                Pine_C_Billboard_Subsurface.jpg
+                Pine_C_Color.jpg
+                Pine_C_Extra.jpg
+                Pine_C_Normal.jpg
+                Pine_C_Subsurface.jpg
+              Pine_C.prefab
+              Pine_C.st
+            Pine_D/
+              Materials/
+                Pine_D_Bark.mat
+                Pine_D_Billboard.mat
+                Pine_D.mat
+              Textures/
+                Bark_Color.jpg
+                Bark_Extra.jpg
+                Bark_Normal.jpg
+                Pine_D_Billboard_Color.jpg
+                Pine_D_Billboard_Extra.jpg
+                Pine_D_Billboard_Normal.jpg
+                Pine_D_Billboard_Subsurface.jpg
+                Pine_D_Color.jpg
+                Pine_D_Extra.jpg
+                Pine_D_Normal.jpg
+                Pine_D_Subsurface.jpg
+              Pine_D.prefab
+              Pine_D.st
+        UI/
+          Sprites/
+            GradientFill_Sprite.tif
+          Bar.prefab
+          Description.prefab
+          Fader.prefab
+          Titles.prefab
+        Volumes/
+          GlobalVolume.prefab
+          PostProcess Profile.asset
+        Water/
+          Materials/
+            WaterDepthBased.mat
+          Textures/
+            Moss_A_BaseColor.jpg
+            Moss_A_Normal.jpg
+            Moss_B_BaseColor.jpg
+            Moss_B_Normal.jpg
+            Water_Normal.jpg
+          WaterPlane.prefab
+      Scenes/
+        TerrainDemoScene/
+          LightingData.asset
+          Lightmap-0_comp_dir.png
+          Lightmap-0_comp_light.exr
+          Lightmap-1_comp_dir.png
+          Lightmap-1_comp_light.exr
+          Lightmap-2_comp_dir.png
+          Lightmap-2_comp_light.exr
+          Lightmap-3_comp_dir.png
+          Lightmap-3_comp_light.exr
+          ReflectionProbe-0.exr
+          ReflectionProbe-1.exr
+          ReflectionProbe-2.exr
+          ReflectionProbe-3.exr
+          ReflectionProbe-4.exr
+          ReflectionProbe-5.exr
+          ReflectionProbe-6.exr
+          ReflectionProbe-7.exr
+          ReflectionProbe-8.exr
+        TerrainDemoScene.unity
+      Settings/
+        Lighting/
+          TerrainDemo.lighting
+        Noise/
+          3DFractal_Noise_01.tga
+        URP/
+          Universal Render Pipeline Asset_Renderer.asset
+          UniversalRenderPipelineGlobalSettings.asset
+          URP-HighQuality Pipeline Asset.asset
+          URP-LowQuality Pipeline Asset.asset
+      ShaderGraphs/
+        CustomFunctions/
+          CustomLighting.hlsl
+          PseudoSubsurface.hlsl
+        SubGraphs/
+          AnimatedGrassPhase.shadersubgraph
+          CheapDistance.shadersubgraph
+          DistanceCutoff.shadersubgraph
+          PseudoSubsurface.shadersubgraph
+          RandomFromPosition.shadersubgraph
+          SpeedTree8ColorAlpha.shadersubgraph
+          SphereAO.shadersubgraph
+          TerrainMatchUV.shadersubgraph
+          Wind.shadersubgraph
+        Rock.shadergraph
+        SmallCliff.shadergraph
+        SpeedTreeURP_Bark.shadergraph
+        SpeedTreeURP_Branch.shadergraph
+        TerrainGrass.shadergraph
+        WaterDepthBased.shadergraph
+      Terrain/
+        Data/
+          Terrain_0_0_8723fb12-db1c-4ba2-97c5-90e784c8adbf.asset
+          Terrain_0_1_e85387be-618a-4f11-a28f-1cbc224e6e94.asset
+          Terrain_0_2_5f735b10-59bc-418b-b24d-4385eb3a186d.asset
+          Terrain_0_3_f8883893-11fe-4631-8dfb-2d342383567b.asset
+          Terrain_1_0_548791b1-5119-4501-a6f8-e5b8e45c25d8.asset
+          Terrain_1_1_4bf22c8f-eb55-436d-84e3-dedfa85665b1.asset
+          Terrain_1_2_1694bb0f-cffe-402c-b6f9-cf47692fbb78.asset
+          Terrain_1_3_c8bbd3cb-768c-4918-85c9-b01968beea93.asset
+          Terrain_2_0_1170b034-efff-4ff0-8513-60d934e963db.asset
+          Terrain_2_1_82fc4922-5564-4a18-858e-787f6d901556.asset
+          Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43.asset
+          Terrain_2_3_f3ed9c1f-cb52-413a-a7d7-8e03961f4d5b.asset
+          Terrain_3_0_ae064d43-ab51-4240-a34a-6f1f5da8134d.asset
+          Terrain_3_1_f87b3edd-12d5-4d51-aea4-88280910a3d8.asset
+          Terrain_3_2_77e49ac9-7f8e-47c2-ae00-57296acecb1c.asset
+          Terrain_3_3_9b11d05b-b237-4de7-82ed-a402f9cedebd.asset
+        DetailMaps/
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_0.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_1.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_10.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_11.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_12.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_13.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_14.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_15.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_16.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_17.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_18.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_19.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_2.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_20.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_21.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_3.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_4.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_5.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_6.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_7.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_8.asset
+          _Terrain_2_2_b6e03cf0-de91-4cae-b6af-0128d856ae43_9.asset
+        Layers/
+          Black_Sand_A.terrainlayer
+          Black_Sand_Rocks_B.terrainlayer
+          Cliff_Mossy_E.terrainlayer
+          Grass_A.terrainlayer
+          Grass_B.terrainlayer
+          Grass_Moss_A.terrainlayer
+          Grass_Soil_A.terrainlayer
+          Heather_A.terrainlayer
+          Pebbles_B.terrainlayer
+          Tidal_Pools_B.terrainlayer
+        Materials/
+          TerrainLit.mat
+        Textures/
+          Black_Sand_A/
+            Black_Sand_A_BaseColor.jpg
+            Black_Sand_A_MaskMap.jpg
+            Black_Sand_A_Normal.jpg
+          Black_Sand_Rocks_B/
+            Black_Sand_Rocks_B_BaseColor.jpg
+            Black_Sand_Rocks_B_MaskMap.jpg
+            Black_Sand_Rocks_B_Normal.jpg
+          Cliff_Mossy_E/
+            Cliff_Mossy_E_BaseColor.jpg
+            Cliff_Mossy_E_MaskMap.jpg
+            Cliff_Mossy_E_Normal.jpg
+          Grass_A/
+            Grass_A_BaseColor.jpg
+            Grass_A_Height.jpg
+            Grass_A_MaskMap.jpg
+            Grass_A_Normal.jpg
+          Grass_B/
+            Grass_B_BaseColor.jpg
+            Grass_B_MaskMap.jpg
+            Grass_B_Normal.jpg
+          Grass_Moss_A/
+            Grass_Moss_A_BaseColor.jpg
+            Grass_Moss_A_Height.jpg
+            Grass_Moss_A_MaskMap.jpg
+            Grass_Moss_A_Normal.jpg
+          Grass_Soil_A/
+            Grass_Soil_A_Albedo.jpg
+            Grass_Soil_A_MaskMap.jpg
+            Grass_Soil_A_Normal.jpg
+          Heather_A/
+            Heather_A_BaseColor.jpg
+            Heather_A_MaskMap.jpg
+            Heather_A_Normal.jpg
+          Lake/
+            Lake_Margins.jpg
+          Pebbles_B/
+            Pebbles_B_BaseColor.jpg
+            Pebbles_B_MaskMap.jpg
+            Pebbles_B_Normal.jpg
+          Rock_Jagged_B/
+            Rock_Jagged_B_BaseColor.jpg
+            Rock_Jagged_B_MaskMap.jpg
+            Rock_Jagged_B_Normal.jpg
+          Tidal_Pools_B/
+            Tidal_Pools_B_BaseColor.jpg
+            Tidal_Pools_B_MaskMap.jpg
+            Tidal_Pools_B_Normal.jpg
+          TerrainColorBlend-0.jpg
+          TerrainColorBlend-1.jpg
+          TerrainColorBlend-2.jpg
+          TerrainColorBlend-3.jpg
+          TerrainColorBlend-4.jpg
+    Terrains/
+      Terrain.asset
+  Scenes/
+    BaseMap.unity
+    Forest.unity
+    Game.unity
+    UICanvasBadulin.unity
+  Scripts/
+    Enviroment/
+      EnviromentSettings.cs
+    Input/
+      PointInput.cs
+      WASDInput.cs
+      WorldInput.cs
+    Objects/
+      Drones/
+        Quadcopter.cs
+      Modules/
+        Connection/
+          ConsistentConnection.cs
+          IConnection.cs
+        Motors/
+          Motor.cs
+          WingMotor.cs
+        Battery.cs
+        ControlledBodyModule.cs
+        DataModule.cs
+        PIDcontroller.cs
+        PIDVector.cs
+      ControlledBody.cs
+    Other/
+      Camera/
+        CinemachineRotation.cs
+        FreeCamera.cs
+      Extension/
+        E_Array.cs
+      Interfaces/
+        IMoveTo.cs
+      Math/
+        CubeMatrix.cs
+        Matrix2x2.cs
+      GeometryUtils.cs
+      GhostTrailParticles.cs
+      Singleton.cs
+      VisualizeUtils.cs
+    Physics/
+      Body.cs
+      ComponentBody.cs
+      Wing.cs
+    SmartMergeRegistrator.cs
+  Settings/
+    DefaultVolumeProfile.asset
+    Outline.asset
+    PC_Renderer.asset
+    PC_RPAsset.asset
+    SampleSceneProfile.asset
+    UniversalRenderPipelineGlobalSettings.asset
+  TextMesh Pro/
+    Fonts/
+      InterBold.asset
+      InterBold.otf
+      InterRegular.asset
+      InterRegular.otf
+      LiberationSans - OFL.txt
+      LiberationSans.ttf
+      License.txt
+    Resources/
+      Fonts & Materials/
+        LiberationSans SDF - Drop Shadow.mat
+        LiberationSans SDF - Fallback.asset
+        LiberationSans SDF - Outline.mat
+        LiberationSans SDF.asset
+      Sprite Assets/
+        EmojiOne.asset
+      Style Sheets/
+        Default Style Sheet.asset
+      LineBreaking Following Characters.txt
+      LineBreaking Leading Characters.txt
+      TMP Settings.asset
+    Shaders/
+      SDFFunctions.hlsl
+      TMP_Bitmap-Custom-Atlas.shader
+      TMP_Bitmap-Mobile.shader
+      TMP_Bitmap.shader
+      TMP_SDF Overlay.shader
+      TMP_SDF SSD.shader
+      TMP_SDF-HDRP LIT.shadergraph
+      TMP_SDF-HDRP UNLIT.shadergraph
+      TMP_SDF-Mobile Masking.shader
+      TMP_SDF-Mobile Overlay.shader
+      TMP_SDF-Mobile SSD.shader
+      TMP_SDF-Mobile-2-Pass.shader
+      TMP_SDF-Mobile.shader
+      TMP_SDF-Surface-Mobile.shader
+      TMP_SDF-Surface.shader
+      TMP_SDF-URP Lit.shadergraph
+      TMP_SDF-URP Unlit.shadergraph
+      TMP_SDF.shader
+      TMP_Sprite.shader
+      TMPro_Mobile.cginc
+      TMPro_Properties.cginc
+      TMPro_Surface.cginc
+      TMPro.cginc
+    Sprites/
+      EmojiOne Attribution.txt
+      EmojiOne.json
+      EmojiOne.png
+  UI/
+    Buttons/
+      EscMenu_Bottom.prefab
+      EscMenu_Tab.prefab
+    Fonts/
+      Rajdhani/
+        Raw/
+          Rajdhani-Bold.ttf
+          Rajdhani-Light.ttf
+          Rajdhani-Medium.ttf
+          Rajdhani-Regular.ttf
+          Rajdhani-SemiBold.ttf
+        Rajdhani-Bold SDF.asset
+        Rajdhani-Regular SDF.asset
+    Icons/
+      Placeholder_Dummy.prefab
+      Placeholder.png
+      Placeholder.prefab
+      PlaceholderAlfa.png
+    Scripts/
+      HoverTextColor.cs
+      TabHighlighter.cs
+Packages/
+  dev.ameye.linework-lite/
+    Documentation/
+      Free Outline Settings.asset
+      Linework Lite Renderer.asset
+      Linework Lite Samples.unity
+    Editor/
+      Common/
+        Drawers/
+          RenderingLayerMaskDrawer.cs
+        Icons/
+          d_FreeOutline.png
+        Utils/
+          EditorList.cs
+          EditorUtils.cs
+        Windows/
+          CompatibilityCheck.cs
+      FreeOutline/
+        FreeOutlineEditor.cs
+        FreeOutlineSettingsEditor.cs
+        OutlineEditor.cs
+        SmoothNormalsBaker.cs
+        SmoothNormalsMeshImporter.cs
+        ToggleSmoothNormals.cs
+      LineworkLite.Editor.asmdef
+    Runtime/
+      Common/
+        Attributes/
+          RenderingLayerMaskAttribute.cs
+        Shaders/
+          Clear.shader
+        Utils/
+          RenderUtils.cs
+      FreeOutline/
+        Shaders/
+          Free Outline Mask.shader
+          Free Outline.shader
+          Free Outline.shadersubgraph
+        FreeOutline.cs
+        FreeOutlineSettings.cs
+        FreeOutlineUtils.cs
+        Outline.cs
+      LineworkLite.asmdef
+    CHANGELOG.md
+    LICENSE.md
+    package.json
+    README.md
+    Third Party Notices.md
+  manifest.json
+  packages-lock.json
+ProjectSettings/
+  AudioManager.asset
+  ClusterInputManager.asset
+  DynamicsManager.asset
+  EditorBuildSettings.asset
+  EditorSettings.asset
+  GraphicsSettings.asset
+  InputManager.asset
+  MemorySettings.asset
+  MultiplayerManager.asset
+  NavMeshAreas.asset
+  PackageManagerSettings.asset
+  Physics2DSettings.asset
+  PresetManager.asset
+  ProjectSettings.asset
+  ProjectVersion.txt
+  QualitySettings.asset
+  SceneTemplateSettings.json
+  ShaderGraphSettings.asset
+  TagManager.asset
+  TimeManager.asset
+  UnityConnectSettings.asset
+  URPProjectSettings.asset
+  VersionControlSettings.asset
+  VFXManager.asset
+  XRSettings.asset
+.gitignore
+game-code.xml
+</directory_structure>
